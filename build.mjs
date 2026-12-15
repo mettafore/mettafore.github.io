@@ -808,6 +808,14 @@ td code { font-size: 0.94em; }
 }
 .ref-num { font-family: var(--mono); color: var(--accent); font-size: 12px; }
 
+/* Closing mark at the end of each article */
+.end-mark {
+  display: block;
+  clear: both;
+  margin: 72px 0 0 -13px; /* line the L up with the text edge */
+  color: var(--ink);
+}
+
 /* Home Index */
 .home-wrap {
   max-width: 900px;
@@ -1031,16 +1039,21 @@ const THEME_SCRIPT = `
 })();
 </script>`;
 
+// Logo: an L that is also chart axes, holding an empty ring.
+// The large version adds an arc and a diagonal.
+const MARK_SMALL = `<path d="M6 3V26H29" fill="none" stroke="currentColor" stroke-width="3.4"/><circle cx="19" cy="13" r="3.9" fill="none" stroke="var(--accent)" stroke-width="2.6"/>`;
+const MARK_LARGE = `<g fill="none" stroke="currentColor"><path d="M6 3V26H29" stroke-width="2.2"/><path d="M6 7A19 19 0 0 1 15.98 9.83M22.17 16.02A19 19 0 0 1 25 26M9.6 22.4L16.32 15.68" stroke-width="1.2"/></g><circle cx="19.44" cy="12.56" r="2.6" fill="none" stroke="var(--accent)" stroke-width="1.4"/>`;
+// Tab icon follows the browser's light/dark setting, since it sits outside the page theme
+const FAVICON = `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><style>:root{color:#1C1A17;--accent:#9A5222}@media(prefers-color-scheme:dark){:root{color:#EDE8DF;--accent:#D8A775}}</style>${MARK_SMALL}</svg>`
+)}" />`;
+
 function navBar(rootRel, active) {
   return `
 <div class="topbar">
   <div class="topbar-inner">
     <a href="${rootRel}index.html" class="brand">
-      <svg width="20" height="20" viewBox="0 0 28 28" fill="none" aria-hidden="true">
-        <polygon points="14,2 25,8.5 25,19.5 14,26 3,19.5 3,8.5" stroke="currentColor" stroke-width="1.3" opacity="0.85" />
-        <polygon points="14,7.5 20,11 20,17 14,20.5 8,17 8,11" stroke="var(--accent)" stroke-width="1.3" />
-        <circle cx="14" cy="14" r="1.8" fill="var(--accent)" />
-      </svg>
+      <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true">${MARK_SMALL}</svg>
       <span>Luv Suneja</span>
     </a>
     <div class="topbar-right">
@@ -1070,6 +1083,7 @@ function renderPostPage(post) {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${escapeHtml(meta.title)} · Luv Suneja</title>
   <meta name="description" content="${escapeHtml(meta.subtitle || '')}" />
+  ${FAVICON}
   <style>${SHARED_CSS}</style>
 </head>
 <body>
@@ -1126,6 +1140,7 @@ function renderPostPage(post) {
 
     <article class="prose">
       ${html}
+      <svg class="end-mark" width="88" height="88" viewBox="0 0 32 32" aria-hidden="true">${MARK_LARGE}</svg>
     </article>
   </main>
 
@@ -1165,6 +1180,7 @@ function renderHomePage(posts) {
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Luv Suneja · Research Monographs</title>
   <meta name="description" content="Research monographs and empirical audits on geometric deep learning, biomolecular structure prediction, and calibrated trust." />
+  ${FAVICON}
   <style>${SHARED_CSS}</style>
 </head>
 <body class="hero-zone" style="border-bottom:0;min-height:100vh;display:flex;flex-direction:column;">

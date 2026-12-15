@@ -24,11 +24,35 @@ function parseFrontmatter(raw) {
 }
 
 function escapeHtml(s) {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
 function slugify(s) {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
+function smartTocLabel(rawTitle) {
+  const clean = rawTitle.replace(/^\d+\.\s+/, '').trim();
+  const main = clean.split(':')[0].trim();
+  const overrides = {
+    'How Confidence, Novelty, and Accuracy Are Measured': 'Confidence, Novelty & Accuracy',
+    'Same Score, Different Meaning': 'Why Benchmarks Missed It',
+    'Two Traps in Pooled Evaluation': 'Two Pooled Traps',
+    'Why Global Grade-Curving Fails': 'Global Grade-Curving',
+    'What If You Already Know Your Target Is Novel? Moving the Cutoff': 'Pocket vs. Pose Cutoff',
+    'What Comes Next, and Honest Limits': 'What Comes Next & Limits',
+    'References': 'References',
+  };
+  if (overrides[main]) return overrides[main];
+  if (overrides[clean]) return overrides[clean];
+  if (main.length <= 30) return main;
+  const words = main.split(/\s+/);
+  let acc = '';
+  for (const w of words) {
+    if ((acc + ' ' + w).trim().length > 28) break;
+    acc = (acc + ' ' + w).trim();
+  }
+  return acc || main.slice(0, 28);
 }
 
 function extractReferences(md) {
@@ -42,14 +66,15 @@ function extractReferences(md) {
   return refs;
 }
 
-function renderInline(text, refs = {}, isRefSection = false) {
-  // Protect inline code spans first
+function renderInline(text, isRefSection = false, citedInBlock = null) {
   const codeSlots = [];
   let s = text.replace(/`([^`]+)`/g, (_, code) => {
-    // Convert `[5]` or `[5, 8]` citation spans outside References into interactive citation pills
     if (!isRefSection && /^\[\d+(?:,\s*\d+)*\]$/.test(code)) {
       const nums = code.slice(1, -1).split(',').map(x => x.trim());
-      const pills = nums.map(n => `<a href="#ref-${n}" class="cite-ref" data-ref="${n}">[${n}]</a>`).join('');
+      if (citedInBlock) nums.forEach(n => citedInBlock.push(n));
+      const pills = nums
+        .map(n => `<a href="#ref-${n}" class="cite-ref" data-ref="${n}" aria-label="Reference ${n}">[${n}]</a>`)
+        .join('');
       const idx = codeSlots.push(pills) - 1;
       return `\u0000CODE${idx}\u0000`;
     }
@@ -57,37 +82,51 @@ function renderInline(text, refs = {}, isRefSection = false) {
     return `\u0000CODE${idx}\u0000`;
   });
 
-  s = escapeHtml(s);
+  s = s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   // Markdown links [label](url)
   s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" class="ext-link">$1</a>');
-  // Bold + italic
-  s = s.replace(/\*\*\*([^*]+)\*\*\*/g, '<strong><em>$1</em></strong>');
-  s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+  // Bold+italic, then non-greedy bold (supports *italic* nested inside **bold**!), then single-star italic
+  s = s.replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>');
+  s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  s = s.replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>');
 
-  // Restore code / citation slots
   s = s.replace(/\u0000CODE(\d+)\u0000/g, (_, i) => codeSlots[Number(i)]);
   return s;
+}
+
+function shortRefPlain(refMd) {
+  // Compact clean citation summary for in-flow Tufte margin notes
+  return renderInline(refMd, true, null);
 }
 
 function renderMarkdown(md, refs) {
   const lines = md.replace(/\r\n/g, '\n').split('\n');
   const out = [];
   const toc = [];
+  const shownMarginRefs = new Set();
   let i = 0;
   let inRefSection = false;
   let figNum = 0;
 
+  function maybeEmitSidenotes(citedNums) {
+    // Emit at most 1 clean in-flow Tufte margin note per paragraph for the first appearance of a reference
+    for (const n of citedNums) {
+      if (!shownMarginRefs.has(n) && refs[n]) {
+        shownMarginRefs.add(n);
+        return `<aside class="tufte-note" data-note-ref="${n}"><span class="tufte-note-num">[${n}]</span> ${shortRefPlain(refs[n])}</aside>`;
+      }
+    }
+    return '';
+  }
+
   while (i < lines.length) {
     const line = lines[i];
 
-    // Blank line
     if (!line.trim()) {
       i++;
       continue;
     }
 
-    // Horizontal rule
     if (/^---+\s*$/.test(line.trim())) {
       out.push('<hr class="section-rule" />');
       i++;
@@ -102,19 +141,18 @@ function renderMarkdown(md, refs) {
       const id = slugify(rawTitle);
       if (level === 2) {
         inRefSection = rawTitle.toLowerCase() === 'references';
-        const numMatch = rawTitle.match(/^(\d+)\.\s+(.+)$/);
+        const numMatch = rawTitle.match(/^(\d+)\.\s+/);
         const tocNum = numMatch ? numMatch[1].padStart(2, '0') : (inRefSection ? 'RF' : '··');
-        const shortTitle = (numMatch ? numMatch[2] : rawTitle).split(':')[0].slice(0, 26);
-        toc.push({ id, num: tocNum, label: shortTitle });
-        out.push(`<h2 id="${id}" class="sec-h2">${renderInline(rawTitle, refs, false)}</h2>`);
+        toc.push({ id, num: tocNum, label: smartTocLabel(rawTitle) });
+        out.push(`<h2 id="${id}" class="sec-h2">${renderInline(rawTitle, false)}</h2>`);
       } else {
-        out.push(`<h3 id="${id}" class="sec-h3">${renderInline(rawTitle, refs, false)}</h3>`);
+        out.push(`<h3 id="${id}" class="sec-h3">${renderInline(rawTitle, false)}</h3>`);
       }
       i++;
       continue;
     }
 
-    // Standalone Image -> Wide Dual-Theme Gallery Figure
+    // Standalone Image -> Proportion-aware Dual-Theme Gallery Figure (clear: both guarantees zero margin overlap!)
     const imgMatch = line.trim().match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
     if (imgMatch) {
       figNum++;
@@ -122,41 +160,44 @@ function renderMarkdown(md, refs) {
       const filename = path.basename(imgMatch[2].trim());
       const darkSrc = `../../assets/figures/dark/${filename}`;
       const lightSrc = `../../assets/figures/light/${filename}`;
+      // Single-panel reliability plot (fig2) stays compact so it doesn't blow up tall; multi-panel charts span wide
+      const isCompact = filename.includes('fig2_');
+      const sizeClass = isCompact ? 'gallery-fig gallery-fig--compact' : 'gallery-fig gallery-fig--wide';
       out.push(`
-<figure class="gallery-fig">
-  <div class="gallery-fig-head">
-    <span class="mono-kicker">Figure ${figNum}</span>
-    <span class="fig-title">${escapeHtml(alt)}</span>
-  </div>
+<figure class="${sizeClass}">
   <div class="gallery-fig-frame">
     <img class="theme-img" src="${darkSrc}" data-dark="${darkSrc}" data-light="${lightSrc}" alt="${escapeHtml(alt)}" loading="lazy" />
   </div>
+  <figcaption class="gallery-fig-cap"><span class="mono-kicker">Figure ${figNum}</span></figcaption>
 </figure>`);
       i++;
       continue;
     }
 
-    // Markdown Table
+    // Markdown Table (wide tables >= 6 cols span across margin cleanly with clear: both)
     if (line.trim().startsWith('|') && i + 1 < lines.length && /^\|[\s:|-]+\|$/.test(lines[i + 1].trim())) {
       const parseRow = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
       const headers = parseRow(line);
-      const aligns = parseRow(lines[i + 1]).map(c => c.endsWith(':') && c.startsWith(':') ? 'center' : (c.endsWith(':') ? 'right' : 'left'));
+      const aligns = parseRow(lines[i + 1]).map(c =>
+        c.endsWith(':') && c.startsWith(':') ? 'center' : (c.endsWith(':') ? 'right' : 'left')
+      );
       i += 2;
       const rows = [];
       while (i < lines.length && lines[i].trim().startsWith('|')) {
         rows.push(parseRow(lines[i]));
         i++;
       }
-      const ths = headers.map((h, idx) => `<th style="text-align:${aligns[idx]}">${renderInline(h, refs, inRefSection)}</th>`).join('');
+      const wideClass = headers.length >= 5 ? 'table-wrap table-wrap--wide' : 'table-wrap';
+      const ths = headers.map((h, idx) => `<th style="text-align:${aligns[idx]}">${renderInline(h, inRefSection)}</th>`).join('');
       const trs = rows.map(r => {
-        const tds = r.map((c, idx) => `<td style="text-align:${aligns[idx]}">${renderInline(c, refs, inRefSection)}</td>`).join('');
+        const tds = r.map((c, idx) => `<td style="text-align:${aligns[idx]}">${renderInline(c, inRefSection)}</td>`).join('');
         return `<tr>${tds}</tr>`;
       }).join('\n');
-      out.push(`<div class="table-wrap"><table><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table></div>`);
+      out.push(`<div class="${wideClass}"><table><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table></div>`);
       continue;
     }
 
-    // Unordered list (including nested 3-space sub-bullets)
+    // Unordered list
     if (/^\s*-\s+/.test(line)) {
       const items = [];
       while (i < lines.length && /^\s*-\s+/.test(lines[i])) {
@@ -166,12 +207,12 @@ function renderMarkdown(md, refs) {
         if (inRefSection) {
           const rm = content.match(/^`?\[(\d+)\]`?\s+(.+)$/);
           if (rm) {
-            items.push(`<li id="ref-${rm[1]}" class="ref-item"><span class="ref-num">[${rm[1]}]</span><span>${renderInline(rm[2], refs, true)}</span></li>`);
+            items.push(`<li id="ref-${rm[1]}" class="ref-item"><span class="ref-num">[${rm[1]}]</span><span>${renderInline(rm[2], true)}</span></li>`);
           } else {
-            items.push(`<li>${renderInline(content, refs, true)}</li>`);
+            items.push(`<li>${renderInline(content, true)}</li>`);
           }
         } else {
-          items.push(`<li${indent >= 2 ? ' class="sub-item"' : ''}>${renderInline(content, refs, false)}</li>`);
+          items.push(`<li${indent >= 2 ? ' class="sub-item"' : ''}>${renderInline(content, false)}</li>`);
         }
         i++;
       }
@@ -179,25 +220,35 @@ function renderMarkdown(md, refs) {
       continue;
     }
 
-    // Ordered list (with optional indented sub-bullets inside an item)
+    // Ordered list (supports blank lines between numbered items 1., 2., 3. AND nested indented bullets!)
     if (/^\d+\.\s+/.test(line)) {
       const items = [];
       while (i < lines.length && /^\d+\.\s+/.test(lines[i])) {
         const mainText = lines[i].replace(/^\d+\.\s+/, '');
         i++;
         const subs = [];
-        while (i < lines.length && /^\s{2,}-\s+/.test(lines[i])) {
-          subs.push(`<li>${renderInline(lines[i].replace(/^\s+-\s+/, ''), refs, false)}</li>`);
-          i++;
+        while (i < lines.length) {
+          if (/^\s{2,}-\s+/.test(lines[i])) {
+            subs.push(`<li>${renderInline(lines[i].replace(/^\s+-\s+/, ''), false)}</li>`);
+            i++;
+          } else if (!lines[i].trim() && i + 1 < lines.length && /^\s{2,}-\s+/.test(lines[i + 1])) {
+            i++;
+          } else {
+            break;
+          }
         }
         const subHtml = subs.length ? `<ul class="prose-sublist">${subs.join('\n')}</ul>` : '';
-        items.push(`<li>${renderInline(mainText, refs, false)}${subHtml}</li>`);
+        items.push(`<li>${renderInline(mainText, false)}${subHtml}</li>`);
+        // Consume blank line ONLY if immediately followed by the next numbered item (e.g. 2., 3.)
+        while (!lines[i]?.trim() && i + 1 < lines.length && /^\d+\.\s+/.test(lines[i + 1])) {
+          i++;
+        }
       }
       out.push(`<ol class="prose-olist">${items.join('\n')}</ol>`);
       continue;
     }
 
-    // Paragraph
+    // Paragraph (with optional in-flow Tufte margin note placed right before the paragraph so it floats cleanly aligned with the top of that paragraph!)
     const paraLines = [];
     while (
       i < lines.length &&
@@ -212,7 +263,10 @@ function renderMarkdown(md, refs) {
       paraLines.push(lines[i].trim());
       i++;
     }
-    out.push(`<p>${renderInline(paraLines.join(' '), refs, inRefSection)}</p>`);
+    const cited = [];
+    const pHtml = renderInline(paraLines.join(' '), inRefSection, inRefSection ? null : cited);
+    const noteHtml = inRefSection ? '' : maybeEmitSidenotes(cited);
+    out.push(`${noteHtml}<p class="prose-p">${pHtml}</p>`);
   }
 
   return { html: out.join('\n\n'), toc };
@@ -224,38 +278,43 @@ const SHARED_CSS = `
   --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, Cambria, serif;
   --sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif;
   --mono: 'SF Mono', ui-monospace, Menlo, Monaco, Consolas, monospace;
+  --prose-w: 650px;
+  --note-w: 228px;
+  --note-gap: 42px;
 }
 
-/* Default: Spatial Dusk (Architectural Lighting) */
+/* Default: Spatial Dusk */
 html, html[data-theme="dusk"] {
   --bg: #100F0E;
   --surface: #171513;
-  --surface-elev: #1F1C19;
+  --popover: #1E1B18;
   --ink: #EDE8DF;
-  --ink-soft: #D6CFC3;
-  --muted: #9A9286;
-  --faint: #6E675E;
-  --rule: #2A2622;
+  --ink-soft: #D7D0C4;
+  --muted: #9C9488;
+  --faint: #70685E;
+  --rule: #2B2723;
   --accent: #D8A775;
-  --accent-soft: rgba(216, 167, 117, 0.12);
+  --accent-soft: rgba(216, 167, 117, 0.13);
   --spot-a: rgba(216, 167, 117, 0.11);
   --spot-b: rgba(180, 122, 68, 0.04);
+  --shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
 }
 
-/* Toggle: Archival Paper (E-Ink Monograph) */
+/* Toggle: Archival Paper */
 html[data-theme="light"] {
   --bg: #FAF8F3;
   --surface: #F2EEE5;
-  --surface-elev: #EBE5D9;
+  --popover: #FFFFFF;
   --ink: #1C1A17;
-  --ink-soft: #312E29;
-  --muted: #666057;
-  --faint: #968E83;
-  --rule: #E2DBD0;
+  --ink-soft: #2E2B26;
+  --muted: #645E55;
+  --faint: #91897E;
+  --rule: #DED7CA;
   --accent: #9A5222;
   --accent-soft: rgba(154, 82, 34, 0.09);
   --spot-a: rgba(186, 120, 62, 0.075);
   --spot-b: rgba(154, 82, 34, 0.03);
+  --shadow: 0 10px 28px rgba(28, 26, 23, 0.12);
 }
 
 * { box-sizing: border-box; }
@@ -270,20 +329,20 @@ body {
 }
 a { color: inherit; }
 
-/* Top Navigation Bar */
+/* Top Bar */
 .topbar {
   position: sticky;
   top: 0;
-  z-index: 30;
+  z-index: 40;
   border-bottom: 1px solid var(--rule);
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
 }
 .topbar-inner {
-  max-width: 1120px;
+  max-width: 1180px;
   margin: 0 auto;
-  padding: 13px 24px;
+  padding: 13px 28px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -300,11 +359,7 @@ a { color: inherit; }
   letter-spacing: 0.22em;
   text-transform: uppercase;
 }
-.topbar-right {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-}
+.topbar-right { display: flex; align-items: center; gap: 20px; }
 .nav-links {
   display: flex;
   align-items: center;
@@ -340,7 +395,7 @@ a { color: inherit; }
 .theme-btn:active { transform: scale(0.96); }
 .theme-btn.active { background: var(--ink); color: var(--bg); }
 
-/* Zone 1: Architectural Hero (trimmed ~25% vertical padding so numerals + prose start fast) */
+/* Zone 1: Architectural Hero */
 .hero-zone {
   border-bottom: 1px solid var(--rule);
   background-image:
@@ -348,14 +403,14 @@ a { color: inherit; }
     radial-gradient(500px 260px at 16% 18%, var(--spot-b), transparent 70%);
 }
 .hero-inner {
-  max-width: 1040px;
+  max-width: 1060px;
   margin: 0 auto;
-  padding: 44px 24px 36px;
+  padding: 44px 28px 36px;
 }
 .mono-kicker {
   font-family: var(--mono);
   font-size: 11.5px;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.15em;
   text-transform: uppercase;
   color: var(--accent);
 }
@@ -364,13 +419,13 @@ a { color: inherit; }
   flex-wrap: wrap;
   gap: 10px;
   align-items: center;
-  margin-bottom: 18px;
+  margin-bottom: 16px;
 }
 .hero-meta .sep { color: var(--faint); }
 .hero-meta .dim { color: var(--muted); }
 .hero-title {
   font-family: var(--serif);
-  font-size: clamp(32px, 4.4vw, 52px);
+  font-size: clamp(32px, 4.3vw, 52px);
   line-height: 1.09;
   letter-spacing: -0.025em;
   font-weight: 400;
@@ -402,7 +457,6 @@ a { color: inherit; }
 }
 .hero-links a { color: var(--accent); text-decoration: none; border-bottom: 1px dotted var(--accent); }
 
-/* Giant Editorial Numeral Strip */
 .stats-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -434,21 +488,22 @@ a { color: inherit; }
   margin: 4px 0 0;
 }
 
-/* Zone 2: Scroll-Revealed Left Rail + Tufte Prose + Right Margin Citation Panel */
+/* Zone 2: True Tufte 2-Column Stage (Left Sticky Wayfinder + Main Essay Stage with Dedicated Right Margin Space)
+   NO sticky right column -> ZERO overlap with wide figures or wide tables ever! */
 .essay-shell {
-  max-width: 1160px;
+  max-width: 1180px;
   margin: 0 auto;
-  padding: 48px 24px 80px;
+  padding: 48px 28px 88px;
   display: grid;
-  grid-template-columns: 168px minmax(0, 680px) 224px;
-  gap: 0 36px;
+  grid-template-columns: 184px minmax(0, 920px);
+  gap: 0 40px;
   align-items: start;
 }
 
 /* Left Wayfinding Rail */
 .wayfinder {
   position: sticky;
-  top: 82px;
+  top: 84px;
   opacity: 0;
   transform: translateX(-6px);
   pointer-events: none;
@@ -473,23 +528,24 @@ a { color: inherit; }
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 10px;
 }
 .wf-link {
-  display: flex;
+  display: grid;
+  grid-template-columns: 22px 1fr;
   align-items: baseline;
-  gap: 8px;
+  gap: 6px;
   text-decoration: none;
   font-family: var(--sans);
   font-size: 12px;
-  line-height: 1.35;
+  line-height: 1.38;
   color: var(--faint);
   transition: color 150ms var(--ease-out);
 }
 .wf-link:hover, .wf-link.active { color: var(--ink); }
 .wf-link.active { font-weight: 500; }
 .wf-link.active .wf-num { color: var(--accent); }
-.wf-num { font-family: var(--mono); font-size: 11px; flex-shrink: 0; }
+.wf-num { font-family: var(--mono); font-size: 11px; }
 .wf-prog {
   margin-top: 22px;
   padding-top: 14px;
@@ -506,43 +562,80 @@ a { color: inherit; }
 .wf-prog-track { height: 2px; background: var(--rule); border-radius: 99px; overflow: hidden; }
 .wf-prog-fill { height: 100%; width: 5%; background: var(--accent); }
 
-/* Center Prose Column */
+/* Main Essay Stage: prose constrained to --prose-w (650px), leaving 270px on the right for in-flow Tufte sidenotes */
 .prose {
   min-width: 0;
   font-size: 18.5px;
-  line-height: 1.78;
+  line-height: 1.76;
   color: var(--ink-soft);
 }
-.prose p { margin: 0 0 1.25em; }
+.prose::after {
+  content: "";
+  display: table;
+  clear: both;
+}
+.prose-p, .prose-list, .prose-olist, .sec-h2, .sec-h3, .ref-list {
+  max-width: var(--prose-w);
+}
+.prose-p { margin: 0 0 1.22em; }
 .prose strong { color: var(--ink); font-weight: 600; }
+
+/* Clean unboxed monospace in flowing prose (zero fake padding gaps inside parentheses!) */
 .prose code {
   font-family: var(--mono);
-  font-size: 0.84em;
+  font-size: 0.85em;
   color: var(--ink);
-  background: var(--surface);
-  padding: 1px 5px;
-  border-radius: 3px;
 }
+
 .prose .ext-link {
   color: var(--accent);
   text-decoration: none;
   border-bottom: 1px dotted var(--accent);
 }
 .prose .ext-link:hover { border-bottom-style: solid; }
+
+/* In-flow Tufte Margin Sidenote: floats into the 270px right gutter, cleared before any wide figure/table/heading */
+.tufte-note {
+  float: right;
+  clear: right;
+  width: var(--note-w);
+  margin: 4px 0 20px var(--note-gap);
+  padding-top: 10px;
+  border-top: 1px solid var(--rule);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  line-height: 1.52;
+  color: var(--muted);
+  transition: border-color 160ms var(--ease-out), color 160ms var(--ease-out), background-color 160ms var(--ease-out);
+}
+.tufte-note.lit {
+  border-top-color: var(--accent);
+  color: var(--ink);
+}
+.tufte-note-num {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--accent);
+  font-weight: 500;
+  margin-right: 4px;
+}
+
 .sec-h2 {
+  clear: both;
   font-family: var(--serif);
-  font-size: clamp(23px, 2.5vw, 30px);
-  line-height: 1.22;
+  font-size: clamp(24px, 2.5vw, 31px);
+  line-height: 1.2;
   font-weight: 400;
   color: var(--ink);
-  letter-spacing: -0.015em;
-  margin: 2.2em 0 0.7em;
+  letter-spacing: -0.018em;
+  margin: 2.1em 0 0.7em;
   scroll-margin-top: 84px;
 }
 .sec-h3 {
+  clear: both;
   font-family: var(--sans);
-  font-size: 14px;
-  letter-spacing: 0.12em;
+  font-size: 13px;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   font-weight: 600;
   color: var(--accent);
@@ -550,68 +643,106 @@ a { color: inherit; }
   scroll-margin-top: 84px;
 }
 .section-rule {
+  clear: both;
   border: 0;
   border-top: 1px solid var(--rule);
   margin: 2.4em 0;
+  max-width: var(--prose-w);
 }
 .prose-list, .prose-olist {
   margin: 0 0 1.4em;
-  padding-left: 1.35em;
+  padding-left: 1.3em;
 }
 .prose-list li, .prose-olist li { margin-bottom: 0.65em; }
-.prose-sublist { margin-top: 0.55em; padding-left: 1.25em; }
+.prose-sublist { margin-top: 0.55em; padding-left: 1.2em; }
 .prose-sublist li { margin-bottom: 0.5em; }
 
-/* Citation Pills */
+/* Citation Pills & Floating Origin-Aware Tooltip */
 .cite-ref {
   font-family: var(--mono);
   font-size: 0.72em;
   vertical-align: super;
+  line-height: 0;
   color: var(--accent);
   text-decoration: none;
-  padding: 0 2px;
+  padding: 1px 2px;
   border-radius: 2px;
   transition: background-color 140ms var(--ease-out);
 }
-.cite-ref:hover { background: var(--accent-soft); }
+@media (hover: hover) and (pointer: fine) {
+  .cite-ref:hover { background: var(--accent-soft); }
+}
 
-/* Wide Gallery Figures breaking into the right margin */
-.gallery-fig {
-  margin: 2em 0;
-  width: calc(100% + 260px);
-  max-width: 940px;
-  background: var(--surface);
+.cite-popover {
+  position: fixed;
+  z-index: 60;
+  max-width: 340px;
+  padding: 10px 13px;
+  border-radius: 5px;
+  background: var(--popover);
   border: 1px solid var(--rule);
-  border-radius: 4px;
-  padding: 18px 20px 16px;
-}
-.gallery-fig-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 10px;
-  margin-bottom: 12px;
-}
-.fig-title {
+  box-shadow: var(--shadow);
   font-family: var(--sans);
-  font-size: 13px;
-  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px) scale(0.98);
+  transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out);
+}
+.cite-popover.open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+.cite-popover-num {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--accent);
+  display: block;
+  margin-bottom: 3px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+/* Gallery Figures: clear: both guarantees zero collision with any Tufte margin note! */
+.gallery-fig {
+  clear: both;
+  margin: 2.1em 0;
+}
+.gallery-fig--wide {
+  width: 100%;
+  max-width: 920px;
+}
+.gallery-fig--compact {
+  width: 100%;
+  max-width: 580px;
 }
 .gallery-fig-frame {
-  overflow-x: auto;
   border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 12px;
   background: var(--bg);
+  overflow-x: auto;
 }
 .gallery-fig-frame img {
   display: block;
   width: 100%;
   height: auto;
 }
+.gallery-fig-cap {
+  margin-top: 8px;
+}
 
 /* Tables */
 .table-wrap {
-  margin: 1.6em 0;
+  margin: 1.7em 0;
+  max-width: var(--prose-w);
   overflow-x: auto;
+}
+.table-wrap--wide {
+  clear: both;
+  max-width: 920px;
 }
 table {
   width: 100%;
@@ -623,17 +754,24 @@ table {
 th {
   font-weight: 500;
   color: var(--muted);
-  padding: 10px 10px 10px 0;
+  padding: 10px 14px 10px 0;
   border-bottom: 1px solid var(--rule);
-  white-space: nowrap;
+  white-space: normal;
+  vertical-align: bottom;
+  line-height: 1.32;
 }
+th:last-child, td:last-child { padding-right: 0; }
 td {
-  padding: 10px 10px 10px 0;
+  padding: 10px 14px 10px 0;
   border-bottom: 1px solid var(--rule);
   color: var(--ink-soft);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-td code { background: transparent; padding: 0; font-size: 0.92em; }
+td:first-child {
+  color: var(--ink);
+}
+td code { font-size: 0.94em; }
 
 /* References */
 .ref-list {
@@ -654,40 +792,11 @@ td code { background: transparent; padding: 0; font-size: 0.92em; }
 }
 .ref-num { font-family: var(--mono); color: var(--accent); font-size: 12px; }
 
-/* Right Margin Live Citation Inspector (Tufte Margin) */
-.margin-rail {
-  position: sticky;
-  top: 82px;
-  font-family: var(--sans);
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: var(--muted);
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-.margin-card {
-  border-top: 1px solid var(--rule);
-  padding-top: 12px;
-  transition: border-color 180ms var(--ease-out), background-color 180ms var(--ease-out);
-}
-.margin-card.active {
-  border-top-color: var(--accent);
-  color: var(--ink);
-}
-.margin-kicker {
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--accent);
-  margin-bottom: 5px;
-  display: block;
-}
-
-/* Home Index Page */
+/* Home Index */
 .home-wrap {
   max-width: 900px;
   margin: 0 auto;
-  padding: 64px 24px 96px;
+  padding: 64px 28px 96px;
 }
 .home-lead {
   font-size: clamp(30px, 4.2vw, 48px);
@@ -740,13 +849,13 @@ td code { background: transparent; padding: 0; font-size: 0.92em; }
 
 .site-footer {
   border-top: 1px solid var(--rule);
-  padding: 28px 24px;
+  padding: 28px;
   font-family: var(--mono);
   font-size: 12px;
   color: var(--faint);
 }
 .site-footer-inner {
-  max-width: 1040px;
+  max-width: 1060px;
   margin: 0 auto;
   display: flex;
   flex-wrap: wrap;
@@ -754,25 +863,38 @@ td code { background: transparent; padding: 0; font-size: 0.92em; }
   gap: 12px;
 }
 
-@media (max-width: 1120px) {
+/* Responsive Breakpoints */
+@media (max-width: 1180px) {
   .essay-shell {
-    grid-template-columns: minmax(0, 720px);
+    grid-template-columns: minmax(0, 900px);
     justify-content: center;
   }
-  .wayfinder, .margin-rail { display: none; }
-  .gallery-fig { width: 100%; max-width: none; }
+  .wayfinder { display: none; }
+}
+@media (max-width: 960px) {
+  .tufte-note {
+    display: none; /* Floating hover/tap popover handles citations cleanly below 960px */
+  }
+  .prose-p, .prose-list, .prose-olist, .sec-h2, .sec-h3, .ref-list, .section-rule, .table-wrap {
+    max-width: 680px;
+  }
+  .essay-shell {
+    grid-template-columns: minmax(0, 680px);
+  }
 }
 @media (max-width: 720px) {
+  .topbar-inner, .hero-inner, .essay-shell, .home-wrap { padding-left: 20px; padding-right: 20px; }
   .hero-sub-grid { grid-template-columns: 1fr; }
   .hero-links { text-align: left; }
   .stats-grid { grid-template-columns: 1fr; gap: 20px; }
   .prose { font-size: 17px; }
+  .gallery-fig-frame img { min-width: 640px; }
+  .gallery-fig--compact .gallery-fig-frame img { min-width: 0; }
   .post-row { flex-direction: column; gap: 10px; }
-  .nav-links { gap: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  body, .wayfinder, .theme-btn { transition: none; }
+  body, .wayfinder, .theme-btn, .cite-popover { transition: none; }
 }
 `;
 
@@ -820,22 +942,51 @@ const THEME_SCRIPT = `
     onScroll();
   }
 
-  // Hovering any inline citation [N] illuminates its full reference live in the right margin
-  const refBox = document.getElementById('live-ref-card');
-  const refNum = document.getElementById('live-ref-num');
-  const refBody = document.getElementById('live-ref-body');
-  if (refBox && window.__REFS) {
+  // Origin-aware citation hover popover + matching Tufte margin note highlight
+  const pop = document.getElementById('cite-popover');
+  const popNum = document.getElementById('cite-popover-num');
+  const popBody = document.getElementById('cite-popover-body');
+  if (pop && window.__REFS) {
+    function showCite(el) {
+      const n = el.getAttribute('data-ref');
+      if (!window.__REFS[n]) return;
+      document.querySelectorAll('.tufte-note').forEach(tn => {
+        tn.classList.toggle('lit', tn.getAttribute('data-note-ref') === n);
+      });
+      // If a visible in-flow Tufte margin note for [n] is currently on screen, illuminate it without covering text;
+      // otherwise show the floating popover anchored right above the citation pill!
+      const marginNote = document.querySelector('.tufte-note[data-note-ref="' + n + '"]');
+      if (marginNote && getComputedStyle(marginNote).display !== 'none') {
+        const mr = marginNote.getBoundingClientRect();
+        if (mr.top >= 60 && mr.bottom <= window.innerHeight) {
+          pop.classList.remove('open');
+          return;
+        }
+      }
+      popNum.textContent = 'Reference [' + n + ']';
+      popBody.innerHTML = window.__REFS[n];
+      pop.classList.add('open');
+      const r = el.getBoundingClientRect();
+      const pw = Math.min(340, window.innerWidth - 24);
+      let left = r.left + r.width / 2 - pw / 2;
+      left = Math.max(12, Math.min(window.innerWidth - pw - 12, left));
+      const ph = pop.offsetHeight || 84;
+      let top = r.top - ph - 10;
+      if (top < 60) top = r.bottom + 10;
+      pop.style.left = left + 'px';
+      pop.style.top = top + 'px';
+    }
+    function hideCite() {
+      pop.classList.remove('open');
+      document.querySelectorAll('.tufte-note.lit').forEach(tn => tn.classList.remove('lit'));
+    }
     document.querySelectorAll('.cite-ref').forEach(el => {
-      const showRef = () => {
-        const n = el.getAttribute('data-ref');
-        if (!window.__REFS[n]) return;
-        refNum.textContent = 'Citation [' + n + ']';
-        refBody.innerHTML = window.__REFS[n];
-        refBox.classList.add('active');
-      };
-      el.addEventListener('mouseenter', showRef);
-      el.addEventListener('focus', showRef);
+      el.addEventListener('mouseenter', () => showCite(el));
+      el.addEventListener('mouseleave', hideCite);
+      el.addEventListener('focus', () => showCite(el));
+      el.addEventListener('blur', hideCite);
     });
+    window.addEventListener('scroll', () => pop.classList.remove('open'), { passive: true });
   }
 })();
 </script>`;
@@ -936,18 +1087,12 @@ function renderPostPage(post) {
     <article class="prose">
       ${html}
     </article>
-
-    <aside class="margin-rail" aria-label="Margin notes">
-      <div id="live-ref-card" class="margin-card">
-        <span id="live-ref-num" class="margin-kicker">Margin Reference</span>
-        <div id="live-ref-body">Hover any citation like <code>[5]</code> in the text to inspect the source right here without losing your place.</div>
-      </div>
-      <div class="margin-card">
-        <span class="margin-kicker">Reproducibility</span>
-        <div>All 4 notebooks, cluster bootstraps, and figure scripts live at <a href="${escapeHtml(meta.repo || 'https://github.com/mettafore/runs-n-poses')}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:none;border-bottom:1px dotted var(--accent)">${escapeHtml(meta.repoLabel || 'GitHub')}</a>.</div>
-      </div>
-    </aside>
   </main>
+
+  <div id="cite-popover" class="cite-popover" role="tooltip" aria-hidden="true">
+    <span id="cite-popover-num" class="cite-popover-num"></span>
+    <div id="cite-popover-body"></div>
+  </div>
 
   <footer class="site-footer">
     <div class="site-footer-inner">
@@ -1038,7 +1183,7 @@ function main() {
     meta.slug = meta.slug || f.replace(/\.md$/, '');
     const refsRaw = extractReferences(body);
     const refsHtml = Object.fromEntries(
-      Object.entries(refsRaw).map(([k, v]) => [k, renderInline(v, {}, true)])
+      Object.entries(refsRaw).map(([k, v]) => [k, renderInline(v, true)])
     );
     const { html, toc } = renderMarkdown(body, refsRaw);
     return { meta, html, toc, refsHtml };

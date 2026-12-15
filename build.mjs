@@ -27,6 +27,12 @@ function escapeHtml(s) {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+// Width/height live at fixed offsets in a PNG's IHDR chunk
+function pngSize(file) {
+  const b = fs.readFileSync(file);
+  return { w: b.readUInt32BE(16), h: b.readUInt32BE(20) };
+}
+
 function slugify(s) {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
@@ -164,13 +170,15 @@ function renderMarkdown(md, refs) {
       const filename = path.basename(imgMatch[2].trim());
       const darkSrc = `../../assets/figures/dark/${filename}`;
       const lightSrc = `../../assets/figures/light/${filename}`;
+      // Reserve space before lazy images load, otherwise citation jumps land in the wrong place
+      const { w, h } = pngSize(path.join(ASSETS_DIR, 'figures', 'dark', filename));
       // Single-panel reliability plot (fig2) stays compact so it doesn't blow up tall; multi-panel charts span wide
       const isCompact = filename.includes('fig2_');
       const sizeClass = isCompact ? 'gallery-fig gallery-fig--compact' : 'gallery-fig gallery-fig--wide';
       out.push(`
 <figure class="${sizeClass}">
   <div class="gallery-fig-frame">
-    <img class="theme-img" src="${darkSrc}" data-dark="${darkSrc}" data-light="${lightSrc}" alt="${escapeHtml(alt)}" loading="lazy" />
+    <img class="theme-img" src="${darkSrc}" data-dark="${darkSrc}" data-light="${lightSrc}" alt="${escapeHtml(alt)}" width="${w}" height="${h}" loading="lazy" />
   </div>
   <figcaption class="gallery-fig-cap"><span class="mono-kicker">Figure ${figNum}</span></figcaption>
 </figure>`);
@@ -511,21 +519,21 @@ a { color: inherit; }
   position: sticky;
   top: 84px;
   opacity: 0;
+  visibility: hidden; /* keeps hidden links out of the tab order */
   transform: translateX(-6px);
-  pointer-events: none;
-  transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out);
+  transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out), visibility 220ms;
 }
 .wayfinder.visible {
   opacity: 1;
+  visibility: visible;
   transform: translateX(0);
-  pointer-events: auto;
 }
 .wf-title {
   font-family: var(--mono);
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.16em;
-  color: var(--faint);
+  color: var(--muted);
   margin-bottom: 12px;
 }
 .wf-list {
@@ -545,7 +553,7 @@ a { color: inherit; }
   font-family: var(--sans);
   font-size: 12px;
   line-height: 1.38;
-  color: var(--faint);
+  color: var(--muted);
   transition: color 150ms var(--ease-out);
 }
 .wf-link:hover, .wf-link.active { color: var(--ink); }
@@ -562,7 +570,7 @@ a { color: inherit; }
   justify-content: space-between;
   font-family: var(--mono);
   font-size: 11px;
-  color: var(--faint);
+  color: var(--muted);
   margin-bottom: 6px;
 }
 .wf-prog-track { height: 2px; background: var(--rule); border-radius: 99px; overflow: hidden; }
@@ -694,11 +702,13 @@ a { color: inherit; }
   color: var(--ink);
   pointer-events: none;
   opacity: 0;
+  visibility: hidden;
   transform: translateY(4px) scale(0.98);
-  transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out);
+  transition: opacity 140ms var(--ease-out), transform 140ms var(--ease-out), visibility 140ms;
 }
 .cite-popover.open {
   opacity: 1;
+  visibility: visible;
   transform: translateY(0) scale(1);
 }
 .cite-popover-num {
@@ -858,7 +868,7 @@ td code { font-size: 0.94em; }
   padding: 28px;
   font-family: var(--mono);
   font-size: 12px;
-  color: var(--faint);
+  color: var(--muted);
 }
 .site-footer-inner {
   max-width: 1060px;
@@ -897,6 +907,14 @@ td code { font-size: 0.94em; }
   .gallery-fig-frame img { min-width: 640px; }
   .gallery-fig--compact .gallery-fig-frame img { min-width: 0; }
   .post-row { flex-direction: column; gap: 10px; }
+}
+@media (max-width: 480px) {
+  .topbar-inner { gap: 10px; }
+  .topbar-right { gap: 10px; }
+  .brand { white-space: nowrap; gap: 8px; letter-spacing: 0.12em; }
+  .nav-links { letter-spacing: 0.06em; }
+  .nav-links a:first-child { display: none; } /* brand already links to the index */
+  .theme-btn { padding: 4px 7px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
@@ -953,9 +971,11 @@ const THEME_SCRIPT = `
   const popNum = document.getElementById('cite-popover-num');
   const popBody = document.getElementById('cite-popover-body');
   if (pop && window.__REFS) {
+    let current = null;
     function showCite(el) {
       const n = el.getAttribute('data-ref');
       if (!window.__REFS[n]) return;
+      current = el;
       document.querySelectorAll('.tufte-note').forEach(tn => {
         tn.classList.toggle('lit', tn.getAttribute('data-note-ref') === n);
       });
@@ -972,6 +992,7 @@ const THEME_SCRIPT = `
       popNum.textContent = 'Reference [' + n + ']';
       popBody.innerHTML = window.__REFS[n];
       pop.classList.add('open');
+      el.setAttribute('aria-describedby', 'cite-popover');
       const r = el.getBoundingClientRect();
       const pw = Math.min(340, window.innerWidth - 24);
       let left = r.left + r.width / 2 - pw / 2;
@@ -984,6 +1005,8 @@ const THEME_SCRIPT = `
     }
     function hideCite() {
       pop.classList.remove('open');
+      if (current) current.removeAttribute('aria-describedby');
+      current = null;
       document.querySelectorAll('.tufte-note.lit').forEach(tn => tn.classList.remove('lit'));
     }
     document.querySelectorAll('.cite-ref').forEach(el => {
@@ -991,8 +1014,19 @@ const THEME_SCRIPT = `
       el.addEventListener('mouseleave', hideCite);
       el.addEventListener('focus', () => showCite(el));
       el.addEventListener('blur', hideCite);
+      // Touch: first tap previews, second tap follows the link
+      let firstTap = false;
+      el.addEventListener('pointerdown', e => { firstTap = e.pointerType === 'touch' && current !== el; });
+      el.addEventListener('click', e => {
+        if (!firstTap) return;
+        firstTap = false;
+        e.preventDefault();
+        showCite(el);
+      });
     });
-    window.addEventListener('scroll', () => pop.classList.remove('open'), { passive: true });
+    document.addEventListener('pointerdown', e => { if (!e.target.closest('.cite-ref')) hideCite(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') hideCite(); });
+    window.addEventListener('scroll', hideCite, { passive: true });
   }
 })();
 </script>`;
@@ -1095,7 +1129,7 @@ function renderPostPage(post) {
     </article>
   </main>
 
-  <div id="cite-popover" class="cite-popover" role="tooltip" aria-hidden="true">
+  <div id="cite-popover" class="cite-popover" role="tooltip">
     <span id="cite-popover-num" class="cite-popover-num"></span>
     <div id="cite-popover-body"></div>
   </div>
@@ -1141,15 +1175,15 @@ function renderHomePage(posts) {
     <p class="home-bio">
       By Luv Suneja. Every empirical essay ships with reproducible notebooks, cluster-bootstrapped uncertainty, and open code.
     </p>
-    <div class="mono-kicker" style="color:var(--faint);margin-bottom:12px;">Monographs</div>
+    <div class="mono-kicker" style="color:var(--muted);margin-bottom:12px;">Monographs</div>
     ${rows}
-    <div class="post-row" style="opacity:0.55;pointer-events:none;">
+    <div class="post-row" style="pointer-events:none;">
       <div>
         <div class="mono-kicker" style="color:var(--muted);">02 · Biomolecular Co-Folding · In Progress</div>
-        <h2 class="post-row-title">Does 3D Pose Agreement Rescue Novel-Ligand Abstention?</h2>
+        <h2 class="post-row-title" style="color:var(--muted);">Does 3D Pose Agreement Rescue Novel-Ligand Abstention?</h2>
         <p class="post-row-desc">Testing Oxford's CORE 3-nearest-neighbour agreement and cross-model consensus under crystal-disjoint folds.</p>
       </div>
-      <span class="post-row-cta">Soon</span>
+      <span class="post-row-cta" style="color:var(--muted);">Soon</span>
     </div>
   </main>
   <footer class="site-footer">
@@ -1189,7 +1223,7 @@ function main() {
     meta.slug = meta.slug || f.replace(/\.md$/, '');
     const refsRaw = extractReferences(body);
     const refsHtml = Object.fromEntries(
-      Object.entries(refsRaw).map(([k, v]) => [k, renderInline(v, true)])
+      Object.entries(refsRaw).map(([k, v]) => [k, renderInline(v, true).replace(/<\/?a\b[^>]*>/g, '')])
     );
     const { html, toc } = renderMarkdown(body, refsRaw);
     return { meta, html, toc, refsHtml };

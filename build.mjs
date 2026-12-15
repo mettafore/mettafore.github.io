@@ -66,11 +66,14 @@ function extractReferences(md) {
   return refs;
 }
 
+// Reference numbers of the post being rendered; `[0, 20, 30]` is a citation only if all exist
+let knownRefs = {};
+
 function renderInline(text, isRefSection = false, citedInBlock = null) {
   const codeSlots = [];
   let s = text.replace(/`([^`]+)`/g, (_, code) => {
-    if (!isRefSection && /^\[\d+(?:,\s*\d+)*\]$/.test(code)) {
-      const nums = code.slice(1, -1).split(',').map(x => x.trim());
+    const nums = /^\[\d+(?:,\s*\d+)*\]$/.test(code) ? code.slice(1, -1).split(',').map(x => x.trim()) : [];
+    if (!isRefSection && nums.length && nums.every(n => knownRefs[n])) {
       if (citedInBlock) nums.forEach(n => citedInBlock.push(n));
       const pills = nums
         .map(n => `<a href="#ref-${n}" class="cite-ref" data-ref="${n}" aria-label="Reference ${n}">[${n}]</a>`)
@@ -100,6 +103,7 @@ function shortRefPlain(refMd) {
 }
 
 function renderMarkdown(md, refs) {
+  knownRefs = refs;
   const lines = md.replace(/\r\n/g, '\n').split('\n');
   const out = [];
   const toc = [];
@@ -328,6 +332,8 @@ body {
   transition: background-color 220ms var(--ease-out), color 220ms var(--ease-out);
 }
 a { color: inherit; }
+/* Reference text contains bare URLs; let them wrap inside narrow columns */
+.tufte-note, .cite-popover, .ref-item { overflow-wrap: anywhere; }
 
 /* Top Bar */
 .topbar {

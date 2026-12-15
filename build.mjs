@@ -1040,8 +1040,10 @@ const THEME_SCRIPT = `
 </script>`;
 
 // Logo: an L that is also chart axes, holding an empty ring.
-// The large version adds an arc and a diagonal.
+// The full version adds an arc and a diagonal. MARK_BAR is the same drawing with heavier
+// lines so it stays clear at 28px; MARK_SMALL is for 16px tab icons.
 const MARK_SMALL = `<path d="M6 3V26H29" fill="none" stroke="currentColor" stroke-width="3.4"/><circle cx="19" cy="13" r="3.9" fill="none" stroke="var(--accent)" stroke-width="2.6"/>`;
+const MARK_BAR = `<g fill="none" stroke="currentColor"><path d="M6 3V26H29" stroke-width="2.6"/><path d="M6 7A19 19 0 0 1 15.47 9.53M22.47 16.53A19 19 0 0 1 25 26M10 22L15.9 16.1" stroke-width="1.7"/></g><circle cx="19.44" cy="12.56" r="2.8" fill="none" stroke="var(--accent)" stroke-width="1.9"/>`;
 const MARK_LARGE = `<g fill="none" stroke="currentColor"><path d="M6 3V26H29" stroke-width="2.2"/><path d="M6 7A19 19 0 0 1 15.98 9.83M22.17 16.02A19 19 0 0 1 25 26M9.6 22.4L16.32 15.68" stroke-width="1.2"/></g><circle cx="19.44" cy="12.56" r="2.6" fill="none" stroke="var(--accent)" stroke-width="1.4"/>`;
 // Tab icon follows the browser's light/dark setting, since it sits outside the page theme
 const FAVICON = `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${encodeURIComponent(
@@ -1053,7 +1055,7 @@ function navBar(rootRel, active) {
 <div class="topbar">
   <div class="topbar-inner">
     <a href="${rootRel}index.html" class="brand">
-      <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true">${MARK_SMALL}</svg>
+      <svg width="28" height="28" viewBox="4 2 26 26" aria-hidden="true">${MARK_BAR}</svg>
       <span>Luv Suneja</span>
     </a>
     <div class="topbar-right">

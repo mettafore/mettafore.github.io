@@ -195,7 +195,7 @@ Does that mean co-folded poses are useless on novel chemistry? Not at all. As **
 - **Geometry only, not chemistry:** "correct" here means geometric agreement with the crystal, measured by `RMSD` and `lDDT-PLI`. It does not check bond lengths, ring flatness, or atomic clashes. *Runs N' Poses* also publishes **PoseBusters** `[21]` results for these predictions as a small separate file. We have not joined them yet.
 - **Static crystal reference and licence terms:** X-ray crystallography captures one static snapshot of a binding site that may be flexible. AlphaFold 3 predictions are governed by the [AlphaFold 3 Output Terms](https://github.com/google-deepmind/alphafold3/blob/main/OUTPUT_TERMS_OF_USE.md). We only measure them and never use them to fit or train any model.
 
-All analysis notebooks, bootstrap checks, and figure-generation scripts reproduce from the public Zenodo archive in a single `uv` environment at [github.com/mettafore/know-when-to-fold](https://github.com/mettafore/know-when-to-fold).
+All analysis notebooks, bootstrap checks, and figure-generation scripts reproduce from the public Zenodo archive in a single `uv` environment at [github.com/mettafore/know-when-to-fold](https://github.com/mettafore/know-when-to-fold), permanently archived as `v1.0` at [doi:10.5281/zenodo.25301700](https://doi.org/10.5281/zenodo.25301700).
 
 ---
 

@@ -6,8 +6,8 @@ subtitle: "Self-reported ipTM still orders poses on unfamiliar chemistry, yet it
 tag: "Biomolecular Co-Folding"
 date: "2026-12-01"
 dateDisplay: "1 Dec 2026"
-updatedDisplay: "15 Dec 2026"
-readTime: "9 min read"
+updatedDisplay: "16 Dec 2026"
+readTime: "24 min read"
 repo: "https://github.com/mettafore/runs-n-poses"
 repoLabel: "mettafore/runs-n-poses"
 stat1Value: "88% → 38%"
@@ -18,7 +18,7 @@ stat2Label: "Lower Odds, Same Band"
 stat2Sub: "Drop in success odds on novel complexes inside identical 0.1-wide bands."
 stat3Value: "0–3%"
 stat3Label: "Usable Pose Coverage"
-stat3Sub: "Novel complexes kept at ≤ 20% pose error (< 2 Å), vs. 20–24% for pocket (< 4 Å) on AlphaFold 3 and Boltz-1."
+stat3Sub: "Novel complexes kept at ≤ 20% pose error (< 2 Å), vs. 20–24% for pocket (< 4 Å)."
 ---
 
 Give a modern protein–ligand co-folding model (AlphaFold 3 `[1]`, Boltz-1 `[2]`, Chai-1 `[3]`, or Protenix `[4]`) a protein sequence and a drug molecule written as a line of text, called a SMILES string, and it hands back a predicted 3D binding pose. It also reports how confident it is. The main score for the binding site itself is the protein–ligand interface score **`ipTM`**, scaled from `0` to `1`.
@@ -59,9 +59,9 @@ Before we look at the data, here are the three quantities every table and chart 
 
 ## 2. Same Score, Different Meaning: Why Benchmarks Missed It
 
-![Win rate by ipTM band for four models. Novel complexes succeed far less often than familiar ones at the same ipTM.](../figures/fig1_same_score_different_meaning.png)
+![Same ipTM, Different Meaning](../figures/fig1_same_score_different_meaning.png)
 
-Plot each model's claimed `ipTM` on the x-axis against its actual win rate on the y-axis (**Figure 1**), and the split jumps off the page. The dotted diagonal (`y = x`) shows where the points would sit if you read `ipTM` as a probability of success: a score of `0.80` would mean an 80% win rate. On **Familiar (`80–100`, green)** complexes, the curves mostly sit on or above that diagonal, so the models are accurate or even too cautious. On **Novel (`0–40`, red)** complexes, every red curve drops far below it, meaning the model succeeds far less often than its score suggests. The dashed vertical line marks the `0.8` cutoff. To keep the curves smooth, this figure groups scores into five bands of width `0.2`. The tables below use ten bands of width `0.1`.
+Plot each model's claimed `ipTM` on the x-axis against its actual win rate on the y-axis (**Figure 1**), and the split jumps off the page. The dotted diagonal (`y = x`) shows where the points would sit if you read `ipTM` as a probability of success: a score of `0.80` would mean an 80% win rate. On **Familiar (`80–100`, green)** complexes, the curves sit on or above that diagonal, so the models are accurate or even too cautious. On **Novel (`0–40`, red)** complexes, every red curve drops far below it, meaning the model succeeds far less often than its score suggests. The dashed vertical line marks the `0.8` cutoff. To keep the curves smooth, this figure groups scores into five bands of width `0.2`. The tables below use ten bands of width `0.1`.
 
 How steep is that drop inside the **same `ipTM` band**? To be fair to model developers, `ipTM` is a predicted geometric alignment score. No author claims that `ipTM = 0.85` literally equals an 85% chance of passing our accuracy check. Even so, if practitioners use `ipTM` to decide which predictions to trust, the same score band ought to signal roughly the same reliability on novel complexes as on familiar ones. Take AlphaFold 3 in the band just above `0.8` up to `0.9`, which holds `156` familiar targets and `97` novel targets:
 - **Familiar (`80–100`) targets in this band:** AF3 gets **125 of 156** right, or **80%**. Its odds of being right are `125 / 31 = 4.0 to 1`.
@@ -102,11 +102,11 @@ Suppose you audit confidence the standard machine-learning way, by pooling the e
 
 As noted in Section 2, raw `ipTM` is a predicted geometric score rather than a trained probability, so we do not expect raw `ECE` to be `0.00`. In Section 4, we will fit curves that translate `ipTM` into probabilities. Even before that, any offset between `ipTM` and actual win rates ought to stay at least roughly **consistent** between familiar and novel chemistry. Checking raw `ECE` here exposes a dangerous illusion: on all `2,424` targets pooled together, **Boltz-1 looks well calibrated out of the box at `ECE = 0.052`**. Slice the same data by training similarity in **Figure 2**, and that apparent calibration falls apart:
 
-![Boltz-1 reliability diagram. The pooled curve hugs the diagonal, while familiar targets sit mostly above it and novel targets far below.](../figures/fig2_boltz_illusion.png)
+![Boltz-1 Reliability Diagram](../figures/fig2_boltz_illusion.png)
 
 - **On the green Familiar curve for `80–100` similarity:** Boltz-1 sits well *above* the diagonal. In the `0.6–0.7` band, familiar targets succeed `84%` of the time. Across all familiar targets, its average `ipTM` sits `16` percentage points below its true win rate, making it systematically **underconfident**, with `ECE = 0.164`.
 - **On the red Novel curve for `0–40` similarity:** Boltz-1 drops *far below* the diagonal. In that same `0.6–0.7` band, novel targets succeed only `29%` of the time. Across all novel targets, its average `ipTM` sits `26` percentage points above its true win rate, making it heavily **overconfident**, with `ECE = 0.257`.
-- **On the dashed curve pooling all targets together:** the pool also holds 1,356 middle-similarity complexes. Mixed together, the misses above and below the line largely cancel, and the pooled curve hugs the diagonal at `ECE = 0.052`. A score can look calibrated on average yet mislead you in every subgroup that matters. Checking calibration group by group, an idea known in machine learning as *multicalibration* `[14]`, is designed to catch exactly this.
+- **On the dashed dark-grey curve pooling all targets together:** the pool also holds 1,356 middle-similarity complexes. Mixed together, the misses above and below the line largely cancel, and the pooled curve hugs the diagonal at `ECE = 0.052`. A score can look calibrated on average yet mislead you in every subgroup that matters. Checking calibration group by group, an idea known in machine learning as *multicalibration* `[14]`, is designed to catch exactly this.
 
 There is a second trap hiding in the benchmark files: **which direction of interface `ipTM` you read**. Picture the protein binding pocket as a large keyhole made of roughly 300 amino acids, and the drug molecule as a tiny key made of roughly 30 atoms. For AlphaFold 3 and Protenix, the benchmark exports identical values in both directions. For Boltz-1 and Chai-1, the two directions differ:
 1. **Protein-anchored `ipTM`, named `prot_lig` and used in all our charts above:** hold the large protein keyhole steady and judge how accurately the tiny ligand key sits inside it. Read this column, and Boltz-1 looks cautious. Its pooled `ECE` is `0.05`, and it gives `ipTM ≥ 0.8` to only `3%` of novel targets.
@@ -122,7 +122,7 @@ Does training a newer generation on more structures fix this? **Boltz-2** `[15]`
 
 Before testing any mathematical fix, look directly at the raw `ipTM` scores for failed red poses versus correct green poses across both regimes in **Figure 3**:
 
-![Box plots of ipTM for failed and correct poses. Score ranges barely shift between familiar and novel complexes, but failures outnumber correct poses on novel ones.](../figures/fig_iptm_boxplots.png)
+![Familiar vs Novel ipTM Box Plots](../figures/fig_iptm_boxplots.png)
 
 Two facts jump out of **Figure 3** and explain everything that follows in Sections 4 and 5:
 1. **Failed poses still receive high `ipTM` scores in both regimes, while the mix of outcomes flips upside down.** On Protenix, the failed red median does not drop at all, ticking from `0.93` on Familiar to `0.96` on Novel. Even on AlphaFold 3, where the failed red median dips from `0.88` to `0.76`, the top quarter of failed novel poses still sits between `0.88` and `0.99`. Meanwhile, the outcome ratio inverts. On the left, green winners outnumber red losers by 4 to 7 times. On the right, red losers outnumber green winners by 3 to 6 times.
@@ -156,7 +156,7 @@ Suppose you skip global curving altogether. What if you already suspect your tar
 
 To test every possible cutoff at once, we sweep the threshold from `0.00` to `1.00` and plot a **Risk–Coverage curve** `[18]` in **Figure 4**. On the x-axis, **Coverage** is the percentage of targets you keep at or above a given cutoff. On the y-axis, **Risk** is the percentage of failed poses among the ones you kept. Two rules keep this curve honest. First, we only test cutoffs at actual score values, so tied scores, such as AlphaFold 3's two-decimal `ipTM` values, are always kept or dropped together. Second, when reporting coverage under the `20%` error ceiling, we require **at least `10` kept predictions**, so a handful of lucky poses at `0.99` cannot claim a fake `0%` error.
 
-![Error rate against coverage. Familiar targets stay below the 20% error ceiling at full coverage; on novel targets almost no coverage gets there.](../figures/fig3_risk_coverage.png)
+![Risk vs Coverage on Novel and Familiar Ligands](../figures/fig3_risk_coverage.png)
 
 **Figure 4** is the practical climax of this audit:
 - **Right panel, Familiar (`80–100`):** at `100%` coverage on the far right, keeping every prediction with no filter at all already sits below the dashed `20%` error ceiling for all four models, because `81%` to `88%` of familiar poses start out correct.

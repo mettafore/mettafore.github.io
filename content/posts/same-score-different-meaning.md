@@ -2,23 +2,23 @@
 slug: same-score-different-meaning
 number: "01"
 title: "Same Score, Different Meaning: When Can You Trust a Co-Folded Pose?"
-subtitle: "Self-reported ipTM still orders poses on unfamiliar chemistry, yet its threshold quietly collapses across AlphaFold 3, Boltz-1, Chai-1, and Protenix."
+subtitle: "An audit of ~2,600 protein–ligand complexes across AlphaFold 3, Boltz-1, Chai-1, and Protenix. Self-reported confidence (ipTM) still ranks new chemistry, yet the same 'confident' score flips from reliable to wrong on unfamiliar ligands."
 tag: "Biomolecular Co-Folding"
 date: "2026-12-01"
 dateDisplay: "1 Dec 2026"
 updatedDisplay: "16 Dec 2026"
 readTime: "24 min read"
-repo: "https://github.com/mettafore/runs-n-poses"
-repoLabel: "mettafore/runs-n-poses"
+repo: "https://github.com/mettafore/know-when-to-fold"
+repoLabel: "mettafore/know-when-to-fold"
 stat1Value: "88% → 38%"
-stat1Label: "AlphaFold 3 at ipTM ≥ 0.8"
-stat1Sub: "Familiar vs. novel pose win rate at the exact same cutoff."
+stat1Label: "AF3 at ≥ 0.8 confidence"
+stat1Sub: "Accuracy drops from training-like to novel complexes at the same cutoff (Protenix: 87% → 15%)."
 stat2Value: "11×–39×"
-stat2Label: "Lower Odds, Same Band"
-stat2Sub: "Drop in success odds on novel complexes inside identical 0.1-wide bands."
+stat2Label: "Worse odds at the same score"
+stat2Sub: "Across all four models, a novel complex is 11× to 39× less likely to be right than a familiar one with the same score."
 stat3Value: "0–3%"
-stat3Label: "Usable Pose Coverage"
-stat3Sub: "Novel complexes kept at ≤ 20% pose error (< 2 Å), vs. 20–24% for pocket (< 4 Å)."
+stat3Label: "Usable novel poses"
+stat3Sub: "Even pushing the cutoff to 0.98 keeps ≤ 3% of novel complexes at 80% pose accuracy (vs. 20–24% for rough pocket)."
 ---
 
 Give a modern protein–ligand co-folding model (AlphaFold 3 `[1]`, Boltz-1 `[2]`, Chai-1 `[3]`, or Protenix `[4]`) a protein sequence and a drug molecule written as a line of text, called a SMILES string, and it hands back a predicted 3D binding pose. It also reports how confident it is. The main score for the binding site itself is the protein–ligand interface score **`ipTM`**, scaled from `0` to `1`.
@@ -195,7 +195,7 @@ Does that mean co-folded poses are useless on novel chemistry? Not at all. As **
 - **Geometry only, not chemistry:** "correct" here means geometric agreement with the crystal, measured by `RMSD` and `lDDT-PLI`. It does not check bond lengths, ring flatness, or atomic clashes. *Runs N' Poses* also publishes **PoseBusters** `[21]` results for these predictions as a small separate file. We have not joined them yet.
 - **Static crystal reference and licence terms:** X-ray crystallography captures one static snapshot of a binding site that may be flexible. AlphaFold 3 predictions are governed by the [AlphaFold 3 Output Terms](https://github.com/google-deepmind/alphafold3/blob/main/OUTPUT_TERMS_OF_USE.md). We only measure them and never use them to fit or train any model.
 
-All analysis notebooks, bootstrap checks, and figure-generation scripts reproduce from the public Zenodo archive in a single `uv` environment at [github.com/mettafore/runs-n-poses](https://github.com/mettafore/runs-n-poses).
+All analysis notebooks, bootstrap checks, and figure-generation scripts reproduce from the public Zenodo archive in a single `uv` environment at [github.com/mettafore/know-when-to-fold](https://github.com/mettafore/know-when-to-fold).
 
 ---
 

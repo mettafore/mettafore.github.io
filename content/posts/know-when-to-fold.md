@@ -1,24 +1,24 @@
 ---
-slug: same-score-different-meaning
-number: "01"
-title: "Same Score, Different Meaning: When Can You Trust a Co-Folded Pose?"
-subtitle: "An audit of ~2,600 protein–ligand complexes across AlphaFold 3, Boltz-1, Chai-1, and Protenix. Self-reported confidence (ipTM) still ranks new chemistry, yet the same 'confident' score flips from reliable to wrong on unfamiliar ligands."
+slug: know-when-to-fold
+number: "02"
+title: "Know When to Fold: When Can You Trust a Co-Folded Pose?"
+summary: "Auditing ~2,600 protein–ligand structures across AlphaFold 3, Boltz-1, Chai-1, and Protenix: why interface confidence (ipTM) still orders poses on new chemistry, yet collapses as a trust cutoff."
+subtitle: "Co-folding models predict the 3D pose of a drug molecule inside a protein. Alongside each prediction, they output a 0-to-1 interface alignment score (ipTM), where 0.8 or higher is widely treated as a confident prediction. We audited ~2,600 structures across AlphaFold 3, Boltz-1, Chai-1, and Protenix. Even on new chemistry, ipTM still scores correct poses higher than failed ones, yet the same score carries far lower accuracy on unfamiliar molecules than on familiar ones."
 tag: "Biomolecular Co-Folding"
-date: "2026-12-01"
-dateDisplay: "1 Dec 2026"
-updatedDisplay: "16 Dec 2026"
+date: "2026-12-16"
+dateDisplay: "16 Dec 2026"
 readTime: "24 min read"
 repo: "https://github.com/mettafore/know-when-to-fold"
 repoLabel: "mettafore/know-when-to-fold"
 stat1Value: "88% → 38%"
-stat1Label: "AF3 at ≥ 0.8 confidence"
-stat1Sub: "Accuracy drops from training-like to novel complexes at the same cutoff (Protenix: 87% → 15%)."
+stat1Label: "AF3 ground-truth accuracy at ipTM ≥ 0.8"
+stat1Sub: "Among AF3 predictions scored ipTM ≥ 0.8, 88% match the true crystal pose within 2 Å on familiar molecules, falling to 38% on unfamiliar ones. Protenix falls from 87% to 15%."
 stat2Value: "11×–39×"
-stat2Label: "Worse odds at the same score"
-stat2Sub: "Across all four models, a novel complex is 11× to 39× less likely to be right than a familiar one with the same score."
+stat2Label: "Lower odds at the same ipTM score"
+stat2Sub: "Take two predictions given the same ipTM score: across all four models, an unfamiliar molecule has 11× to 39× lower win-to-loss odds of matching the crystal pose than a familiar one."
 stat3Value: "0–3%"
-stat3Label: "Usable novel poses"
-stat3Sub: "Even pushing the cutoff to 0.98 keeps ≤ 3% of novel complexes at 80% pose accuracy (vs. 20–24% for rough pocket)."
+stat3Label: "Unfamiliar coverage at 80% accuracy"
+stat3Sub: "Even if you push the ipTM cutoff up to 0.98 to keep 80% crystal-match accuracy, usable coverage collapses: only 0% to 3% of unfamiliar predictions survive on any model."
 ---
 
 Give a modern protein–ligand co-folding model (AlphaFold 3 `[1]`, Boltz-1 `[2]`, Chai-1 `[3]`, or Protenix `[4]`) a protein sequence and a drug molecule written as a line of text, called a SMILES string, and it hands back a predicted 3D binding pose. It also reports how confident it is. The main score for the binding site itself is the protein–ligand interface score **`ipTM`**, scaled from `0` to `1`.
@@ -50,7 +50,7 @@ Before we look at the data, here are the three quantities every table and chart 
    - **Binding-pocket coverage, `pocket_qcov`, `0`–`100`:** a protein is a chain of amino acids, often called *residues*. After the two proteins are aligned, this score measures what share of the test pocket's residues line up with positions in the training pocket.
    - Multiplying them, for instance `50 × 60 / 100 = 30`, means a test complex only lands in **`80–100` ("Familiar", ~29% of the dataset)** when *both* the pocket and the ligand closely match training data. If either side is unfamiliar, the score drops into **`0–40` ("Novel", ~16% of the dataset)**. So "novel" here means the pocket, the ligand, or both look new. Complexes in between, such as `70 × 90 / 100 = 63`, belong to neither group and are left out of the two-way comparison.
 
-3. **When a pose counts as "correct" (`1 / 0`, computed *after* inference against the experimental structure):** Each model generates 25 candidate poses per target (5 random seeds × 5 samples), sorts them by its internal `ranking_score`, and returns its top-ranked pose. That pose is then graded against the **experimental crystal structure**. Each ligand in a crystal counts as its own target, which gives each model 2,424 to 2,704 targets. Following *Runs N' Poses* `[8]`, a pose counts as **correct (`1`)** only if it passes two checks at once:
+3. **When a pose counts as "correct" (`1 / 0`, computed *after* inference against the experimental structure):** Each model generates 25 candidate poses per target (5 random seeds × 5 samples), sorts them by its internal `ranking_score`, and returns its top-ranked pose. That pose is then graded against the **experimental crystal structure**. Each ligand in a crystal counts as its own target. Because some models failed to return a scored prediction on a subset of ligands, the count ranges from 2,424 targets for Boltz-1 to 2,704 for AlphaFold 3. Following *Runs N' Poses* `[8]`, a pose counts as **correct (`1`)** only if it passes two checks at once:
    - **`RMSD < 2.0 Å`:** after the pockets are superimposed, the root-mean-square distance between predicted and true ligand atoms is under 2 Ångströms. This is the classic docking threshold. It is an average, so a few atoms can still be further off.
    - **`lDDT-PLI > 0.8`:** *local Distance Difference Test for Protein–Ligand Interactions* `[12]`. For every nearby protein–ligand atom pair in the real crystal, this checks whether the predicted distance stays close to the true distance across four strictness tolerances: within `0.5`, `1`, `2`, and `4` Ångströms. Averaging the pass rates gives a `0`-to-`1` score, so `> 0.8` means over 80% of those local distance checks pass. That catches cases where the ligand lands near the right coordinates inside a badly folded pocket.
    - Other studies sometimes use a single check, `RMSD < 2 Å` alone or `lDDT-PLI > 0.8` alone, or a looser `RMSD < 4 Å` threshold. We checked all three. The Familiar-to-Novel drop holds under every one. One conclusion does change under the looser rule, and Section 5 shows which.
@@ -83,16 +83,16 @@ As the table shows, **ranking genuinely survives novelty**. Boltz-1 is the stron
 
 So how can `ROC-AUC` stay strong on novel chemistry while a fixed `ipTM ≥ 0.8` rule collapses? Because **`ROC-AUC` only checks relative order inside one group, and is completely blind to where the numbers sit relative to a fixed cutoff**. Picture a toy model on novel chemistry that scores every correct pose `0.92` and every failed pose `0.85`. What is its `ROC-AUC`? A perfect **`1.00`**, because every winner still outranks every loser. Yet what happens to a chemist applying the standard `ipTM ≥ 0.8` cutoff? **Every single failed pose at `0.85` clears the `0.8` bar anyway.** Ranking only asks whether winners sit above losers. Abstention needs the scores themselves to stay anchored to your cutoff. On novel complexes, the rare winners still outscore the losers, which keeps `ROC-AUC` healthy. Yet for AlphaFold 3 and Protenix, failed poses still flood above `0.8` and drag down the actual win rate.
 
-To see what filtering at `ipTM ≥ 0.8` actually buys you, compare each model's **overall win rate** before any filter against the share of poses it scores `≥ 0.8` and the win rate among those kept poses:
+To see what filtering at `ipTM ≥ 0.8` actually buys you, compare three numbers for each model: **base accuracy** across all targets before any filter, the share **kept at `ipTM ≥ 0.8`**, and **precision at `ipTM ≥ 0.8`**, meaning what fraction of those kept poses are actually right:
 
-| Model | Familiar: overall win rate | Familiar: `% scored ≥ 0.8` | Familiar: win rate at `≥ 0.8` | Novel: overall win rate | Novel: `% scored ≥ 0.8` | Novel: win rate at `≥ 0.8` |
+| Model | Familiar: base accuracy | Familiar: kept at `ipTM ≥ 0.8` | Familiar: precision at `ipTM ≥ 0.8` | Novel: base accuracy | Novel: kept at `ipTM ≥ 0.8` | Novel: precision at `ipTM ≥ 0.8` |
 |---|---:|---:|---:|---:|---:|---:|
 | **AlphaFold 3** | `87.5%` | `75%` *(594/792)* | **88.4%** | `27.4%` | `51%` *(225/445)* | **37.8%** |
 | **Boltz-1** | `81.0%` | `21%` *(143/689)* | **98.6%** | `17.4%` | `3%` *(10/379)* | **60.0%** |
 | **Chai-1** | `85.2%` | `23%` *(167/742)* | **95.8%** | `15.9%` | `7%` *(27/403)* | **48.1%** |
 | **Protenix** | `86.6%` | **`91%`** *(688/759)* | **87.2%** | `14.6%` | **`89%`** *(374/419)* | **15.2%** |
 
-Putting **overall win rate** next to **win rate at `≥ 0.8`** exposes a **stopped-clock effect** on Protenix. Protenix scores `91%` of familiar predictions and `89%` of novel predictions at `0.8` or above, whether its pose is right or wrong. Among novel complexes, 57 of its 61 correct poses clear `0.8`, and so do 317 of its 358 failed ones. Because failures get nearly the same `0.9+` scores as successes, its `ROC-AUC` is just `0.60`, barely above a coin flip. On familiar chemistry, Protenix's unfiltered win rate is already `86.6%`, so calling almost everything "confident" yields an `87.2%` win rate by base-rate coincidence, the way a stopped clock is right twice a day. On novel chemistry, the unfiltered win rate falls to `14.6%`, and the same `≥ 0.8` filter yields `15.2%`, leaving the chemist wrong `85%` of the time.
+Putting **base accuracy** next to **precision at `ipTM ≥ 0.8`** exposes a **stopped-clock effect** on Protenix. Protenix keeps `91%` of familiar predictions and `89%` of novel predictions at `ipTM ≥ 0.8`, whether its pose is right or wrong. Among novel complexes, 57 of its 61 correct poses clear `0.8`, and so do 317 of its 358 failed ones. Because failures get nearly the same `0.9+` scores as successes, its `ROC-AUC` is just `0.60`, barely above a coin flip. On familiar chemistry, Protenix's base accuracy is already `86.6%`, so keeping almost everything at `ipTM ≥ 0.8` yields `87.2%` precision by base-rate coincidence, the way a stopped clock is right twice a day. On novel chemistry, base accuracy falls to `14.6%`, and the same `ipTM ≥ 0.8` filter yields just `15.2%` precision, leaving the chemist wrong `85%` of the time.
 
 ---
 

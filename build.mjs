@@ -48,6 +48,9 @@ function smartTocLabel(rawTitle) {
     'What If You Already Know Your Target Is Novel? Moving the Cutoff': 'Pocket vs. Pose Cutoff',
     'What Comes Next, and Honest Limits': 'What Comes Next & Limits',
     'References': 'References',
+    'The task: pick the best dart': 'Pick the Best Dart',
+    'How EquiRNA works: bottom up': 'How EquiRNA Works',
+    'The trick I liked most: fixed-size messages': 'Fixed-Size Messages',
   };
   if (overrides[main]) return overrides[main];
   if (overrides[clean]) return overrides[clean];
@@ -117,6 +120,9 @@ function renderMarkdown(md, refs) {
   let i = 0;
   let inRefSection = false;
   let figNum = 0;
+  let secNum = 0;
+  const hasNumberedH2 = lines.some(l => /^##\s+\d+\.\s+/.test(l));
+  let hasMath = /\\\([\s\S]+?\\\)/.test(md);
 
   function maybeEmitSidenotes(citedNums) {
     // Emit at most 1 clean in-flow Tufte margin note per paragraph for the first appearance of a reference
@@ -143,6 +149,20 @@ function renderMarkdown(md, refs) {
       continue;
     }
 
+    // Display Math Block ($$ ... $$) rendered via KaTeX auto-render
+    if (line.trim() === '$$') {
+      hasMath = true;
+      i++;
+      const mathLines = [];
+      while (i < lines.length && lines[i].trim() !== '$$') {
+        mathLines.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length && lines[i].trim() === '$$') i++;
+      out.push(`<div class="math-block">$$\n${escapeHtml(mathLines.join('\n'))}\n$$</div>`);
+      continue;
+    }
+
     // Headings
     const hMatch = line.match(/^(#{2,3})\s+(.+)$/);
     if (hMatch) {
@@ -150,9 +170,20 @@ function renderMarkdown(md, refs) {
       const rawTitle = hMatch[2].trim();
       const id = slugify(rawTitle);
       if (level === 2) {
-        inRefSection = rawTitle.toLowerCase() === 'references';
+        const lowerTitle = rawTitle.toLowerCase();
+        inRefSection = lowerTitle === 'references' || lowerTitle === 'sources';
         const numMatch = rawTitle.match(/^(\d+)\.\s+/);
-        const tocNum = numMatch ? numMatch[1].padStart(2, '0') : (inRefSection ? 'RF' : '··');
+        let tocNum;
+        if (inRefSection) {
+          tocNum = 'RF';
+        } else if (numMatch) {
+          tocNum = numMatch[1].padStart(2, '0');
+        } else if (!hasNumberedH2) {
+          secNum++;
+          tocNum = String(secNum).padStart(2, '0');
+        } else {
+          tocNum = '··';
+        }
         toc.push({ id, num: tocNum, label: smartTocLabel(rawTitle) });
         out.push(`<h2 id="${id}" class="sec-h2">${renderInline(rawTitle, false)}</h2>`);
       } else {
@@ -267,6 +298,7 @@ function renderMarkdown(md, refs) {
       lines[i].trim() &&
       !/^#{2,3}\s+/.test(lines[i]) &&
       !/^---+\s*$/.test(lines[i].trim()) &&
+      lines[i].trim() !== '$$' &&
       !/^!\[/.test(lines[i].trim()) &&
       !/^\s*-\s+/.test(lines[i]) &&
       !/^\d+\.\s+/.test(lines[i]) &&
@@ -281,11 +313,12 @@ function renderMarkdown(md, refs) {
     out.push(`${noteHtml}<p class="prose-p">${pHtml}</p>`);
   }
 
-  return { html: out.join('\n\n'), toc };
+  return { html: out.join('\n\n'), toc, hasMath };
 }
 
 const SHARED_CSS = `
 :root {
+  --read-scale: 1;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, Cambria, serif;
   --sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif;
@@ -368,9 +401,9 @@ a { color: inherit; }
   gap: 10px;
   text-decoration: none;
   font-family: var(--sans);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
-  letter-spacing: 0.22em;
+  letter-spacing: 0.20em;
   text-transform: uppercase;
 }
 .topbar-right { display: flex; align-items: center; gap: 20px; }
@@ -379,7 +412,7 @@ a { color: inherit; }
   align-items: center;
   gap: 18px;
   font-family: var(--sans);
-  font-size: 12px;
+  font-size: 12.5px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--muted);
@@ -398,16 +431,76 @@ a { color: inherit; }
   border: 0;
   background: transparent;
   color: var(--muted);
-  font-family: var(--sans);
-  font-size: 11.5px;
-  font-weight: 500;
-  padding: 4px 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 25px;
+  padding: 0;
   border-radius: 3px;
   cursor: pointer;
   transition: transform 140ms var(--ease-out), background-color 160ms var(--ease-out), color 160ms var(--ease-out);
 }
 .theme-btn:active { transform: scale(0.96); }
 .theme-btn.active { background: var(--ink); color: var(--bg); }
+
+/* Reading Size Slider */
+.size-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  height: 31px;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: var(--surface);
+}
+.size-a {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-family: var(--serif);
+  line-height: 1;
+  padding: 2px 3px;
+  cursor: pointer;
+  transition: color 140ms var(--ease-out), transform 140ms var(--ease-out);
+}
+.size-a--sm { font-size: 11px; }
+.size-a--lg { font-size: 16px; }
+.size-a:hover { color: var(--ink); }
+.size-a:active { transform: scale(0.92); }
+.size-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 68px;
+  height: 2px;
+  border-radius: 99px;
+  background: var(--rule);
+  outline: none;
+  cursor: pointer;
+  margin: 0;
+}
+.size-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 1.5px solid var(--bg);
+  cursor: pointer;
+  transition: transform 140ms var(--ease-out);
+}
+.size-slider::-webkit-slider-thumb:hover { transform: scale(1.18); }
+.size-slider::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 1.5px solid var(--bg);
+  cursor: pointer;
+}
+.size-slider:focus-visible { outline: 1px solid var(--accent); outline-offset: 4px; }
 
 /* Zone 1: Architectural Hero */
 .hero-zone {
@@ -423,8 +516,8 @@ a { color: inherit; }
 }
 .mono-kicker {
   font-family: var(--mono);
-  font-size: 11.5px;
-  letter-spacing: 0.15em;
+  font-size: 12.5px;
+  letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--accent);
 }
@@ -457,15 +550,15 @@ a { color: inherit; }
 }
 .hero-subtitle {
   margin: 0;
-  font-size: 19px;
-  line-height: 1.55;
-  color: var(--muted);
-  max-width: 58ch;
+  font-size: calc(20px * var(--read-scale));
+  line-height: 1.6;
+  color: var(--ink-soft);
+  max-width: 60ch;
 }
 .hero-links {
   text-align: right;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--muted);
   line-height: 1.7;
 }
@@ -488,28 +581,28 @@ a { color: inherit; }
 .stat-val.accent { color: var(--accent); }
 .stat-label {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 12px;
   text-transform: uppercase;
-  letter-spacing: 0.12em;
-  color: var(--muted);
-  margin-top: 8px;
+  letter-spacing: 0.11em;
+  color: var(--ink-soft);
+  margin-top: 10px;
 }
 .stat-sub {
   font-family: var(--sans);
-  font-size: 12.5px;
-  line-height: 1.5;
+  font-size: calc(14.5px * var(--read-scale));
+  line-height: 1.58;
   color: var(--muted);
-  margin: 4px 0 0;
+  margin: 6px 0 0;
 }
 
 /* Zone 2: True Tufte 2-Column Stage (Left Sticky Wayfinder + Main Essay Stage with Dedicated Right Margin Space)
    NO sticky right column -> ZERO overlap with wide figures or wide tables ever! */
 .essay-shell {
-  max-width: 1180px;
+  max-width: 1200px;
   margin: 0 auto;
   padding: 48px 28px 88px;
   display: grid;
-  grid-template-columns: 184px minmax(0, 920px);
+  grid-template-columns: 204px minmax(0, 920px);
   gap: 0 40px;
   align-items: start;
 }
@@ -530,11 +623,11 @@ a { color: inherit; }
 }
 .wf-title {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 12px;
   text-transform: uppercase;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.15em;
   color: var(--muted);
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 .wf-list {
   list-style: none;
@@ -542,26 +635,26 @@ a { color: inherit; }
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 11px;
 }
 .wf-link {
   display: grid;
-  grid-template-columns: 22px 1fr;
+  grid-template-columns: 24px 1fr;
   align-items: baseline;
-  gap: 6px;
+  gap: 7px;
   text-decoration: none;
   font-family: var(--sans);
-  font-size: 12px;
-  line-height: 1.38;
+  font-size: calc(13.5px * var(--read-scale));
+  line-height: 1.42;
   color: var(--muted);
   transition: color 150ms var(--ease-out);
 }
 .wf-link:hover, .wf-link.active { color: var(--ink); }
 .wf-link.active { font-weight: 500; }
 .wf-link.active .wf-num { color: var(--accent); }
-.wf-num { font-family: var(--mono); font-size: 11px; }
+.wf-num { font-family: var(--mono); font-size: 12px; }
 .wf-prog {
-  margin-top: 22px;
+  margin-top: 24px;
   padding-top: 14px;
   border-top: 1px solid var(--rule);
 }
@@ -569,7 +662,7 @@ a { color: inherit; }
   display: flex;
   justify-content: space-between;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted);
   margin-bottom: 6px;
 }
@@ -579,8 +672,8 @@ a { color: inherit; }
 /* Main Essay Stage: prose constrained to --prose-w (650px), leaving 270px on the right for in-flow Tufte sidenotes */
 .prose {
   min-width: 0;
-  font-size: 18.5px;
-  line-height: 1.76;
+  font-size: calc(20px * var(--read-scale));
+  line-height: 1.74;
   color: var(--ink-soft);
 }
 .prose::after {
@@ -617,8 +710,8 @@ a { color: inherit; }
   padding-top: 10px;
   border-top: 1px solid var(--rule);
   font-family: var(--sans);
-  font-size: 12.5px;
-  line-height: 1.52;
+  font-size: calc(14px * var(--read-scale));
+  line-height: 1.56;
   color: var(--muted);
   transition: border-color 160ms var(--ease-out), color 160ms var(--ease-out), background-color 160ms var(--ease-out);
 }
@@ -628,7 +721,7 @@ a { color: inherit; }
 }
 .tufte-note-num {
   font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: 12.5px;
   color: var(--accent);
   font-weight: 500;
   margin-right: 4px;
@@ -637,7 +730,7 @@ a { color: inherit; }
 .sec-h2 {
   clear: both;
   font-family: var(--serif);
-  font-size: clamp(24px, 2.5vw, 31px);
+  font-size: clamp(26px, 2.7vw, 33px);
   line-height: 1.2;
   font-weight: 400;
   color: var(--ink);
@@ -648,7 +741,7 @@ a { color: inherit; }
 .sec-h3 {
   clear: both;
   font-family: var(--sans);
-  font-size: 13px;
+  font-size: 14px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   font-weight: 600;
@@ -697,8 +790,8 @@ a { color: inherit; }
   border: 1px solid var(--rule);
   box-shadow: var(--shadow);
   font-family: var(--sans);
-  font-size: 12.5px;
-  line-height: 1.5;
+  font-size: 13.5px;
+  line-height: 1.52;
   color: var(--ink);
   pointer-events: none;
   opacity: 0;
@@ -713,7 +806,7 @@ a { color: inherit; }
 }
 .cite-popover-num {
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: 12px;
   color: var(--accent);
   display: block;
   margin-bottom: 3px;
@@ -722,6 +815,21 @@ a { color: inherit; }
 }
 
 /* Gallery Figures: clear: both guarantees zero collision with any Tufte margin note! */
+.math-block {
+  clear: both;
+  max-width: var(--prose-w);
+  margin: 1.6em 0;
+  padding: 16px 20px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--surface);
+  overflow-x: auto;
+  text-align: center;
+  color: var(--ink);
+}
+.math-block .katex-display { margin: 0; }
+.prose .katex { font-size: 1.02em; color: var(--ink); }
+
 .gallery-fig {
   clear: both;
   margin: 2.1em 0;
@@ -764,21 +872,24 @@ table {
   width: 100%;
   border-collapse: collapse;
   font-family: var(--sans);
-  font-size: 13.5px;
-  line-height: 1.45;
+  font-size: 14.5px;
+  line-height: 1.48;
+}
+.table-wrap--wide table {
+  font-size: 14px;
 }
 th {
   font-weight: 500;
   color: var(--muted);
-  padding: 10px 14px 10px 0;
+  padding: 10px 12px 10px 0;
   border-bottom: 1px solid var(--rule);
   white-space: normal;
   vertical-align: bottom;
-  line-height: 1.32;
+  line-height: 1.34;
 }
 th:last-child, td:last-child { padding-right: 0; }
 td {
-  padding: 10px 14px 10px 0;
+  padding: 11px 12px 11px 0;
   border-bottom: 1px solid var(--rule);
   color: var(--ink-soft);
   font-variant-numeric: tabular-nums;
@@ -795,18 +906,18 @@ td code { font-size: 0.94em; }
   padding: 0;
   margin: 0;
   font-family: var(--sans);
-  font-size: 13.5px;
-  line-height: 1.6;
+  font-size: calc(15px * var(--read-scale));
+  line-height: 1.62;
   color: var(--muted);
 }
 .ref-item {
   display: grid;
-  grid-template-columns: 38px 1fr;
+  grid-template-columns: 42px 1fr;
   gap: 6px;
-  margin-bottom: 10px;
+  margin-bottom: 11px;
   scroll-margin-top: 90px;
 }
-.ref-num { font-family: var(--mono); color: var(--accent); font-size: 12px; }
+.ref-num { font-family: var(--mono); color: var(--accent); font-size: 13px; }
 
 /* Closing mark at the end of each article */
 .end-mark {
@@ -832,11 +943,34 @@ td code { font-size: 0.94em; }
 }
 .home-bio {
   font-family: var(--sans);
-  font-size: 15px;
+  font-size: 16.5px;
   line-height: 1.65;
   color: var(--muted);
   max-width: 58ch;
-  margin: 0 0 54px;
+  margin: 0 0 18px;
+}
+.social-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.social-links--home {
+  margin: 0 0 46px;
+}
+.social-links a {
+  text-decoration: none;
+  border-bottom: 1px dotted transparent;
+  transition: color 150ms var(--ease-out), border-color 150ms var(--ease-out);
+}
+.social-links a:hover {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
 }
 .post-row {
   display: flex;
@@ -850,7 +984,7 @@ td code { font-size: 0.94em; }
 .post-row:hover .post-row-title { text-decoration: underline; text-underline-offset: 4px; }
 .post-row-title {
   font-family: var(--serif);
-  font-size: 24px;
+  font-size: 26px;
   line-height: 1.28;
   font-weight: 400;
   margin: 8px 0 8px;
@@ -858,15 +992,15 @@ td code { font-size: 0.94em; }
 }
 .post-row-desc {
   font-family: var(--sans);
-  font-size: 14px;
-  line-height: 1.6;
+  font-size: calc(15.5px * var(--read-scale));
+  line-height: 1.62;
   color: var(--muted);
   margin: 0;
-  max-width: 60ch;
+  max-width: 62ch;
 }
 .post-row-cta {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--accent);
   white-space: nowrap;
 }
@@ -875,7 +1009,7 @@ td code { font-size: 0.94em; }
   border-top: 1px solid var(--rule);
   padding: 28px;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: 13px;
   color: var(--muted);
 }
 .site-footer-inner {
@@ -911,10 +1045,14 @@ td code { font-size: 0.94em; }
   .hero-sub-grid { grid-template-columns: 1fr; }
   .hero-links { text-align: left; }
   .stats-grid { grid-template-columns: 1fr; gap: 20px; }
-  .prose { font-size: 17px; }
+  .prose { font-size: calc(17.5px * var(--read-scale)); }
   .gallery-fig-frame img { min-width: 640px; }
   .gallery-fig--compact .gallery-fig-frame img { min-width: 0; }
   .post-row { flex-direction: column; gap: 10px; }
+}
+@media (max-width: 560px) {
+  .size-slider { display: none; }
+  .size-control { gap: 2px; padding: 2px 5px; }
 }
 @media (max-width: 480px) {
   .topbar-inner { gap: 10px; }
@@ -922,7 +1060,6 @@ td code { font-size: 0.94em; }
   .brand { white-space: nowrap; gap: 8px; letter-spacing: 0.12em; }
   .nav-links { letter-spacing: 0.06em; }
   .nav-links a:first-child { display: none; } /* brand already links to the index */
-  .theme-btn { padding: 4px 7px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
@@ -948,6 +1085,25 @@ const THEME_SCRIPT = `
   }
   window.__setTheme = applyTheme;
   applyTheme(initial);
+
+  // Reading text size slider (persisted across posts)
+  const scaleSlider = document.getElementById('font-scale-slider');
+  const clampScale = v => Math.round(Math.min(1.36, Math.max(0.88, v)) * 100) / 100;
+  function applyFontScale(val) {
+    const s = clampScale(Number(val) || 1);
+    document.documentElement.style.setProperty('--read-scale', String(s));
+    localStorage.setItem('luv-font-scale', String(s));
+    if (scaleSlider && Number(scaleSlider.value) !== s) scaleSlider.value = String(s);
+  }
+  window.__stepFontScale = delta => {
+    const cur = Number(localStorage.getItem('luv-font-scale')) || 1;
+    applyFontScale(cur + delta);
+  };
+  applyFontScale(Number(localStorage.getItem('luv-font-scale')) || 1);
+  if (scaleSlider) {
+    scaleSlider.addEventListener('input', e => applyFontScale(e.target.value));
+    scaleSlider.addEventListener('dblclick', () => applyFontScale(1));
+  }
 
   // Scroll-revealed left wayfinding rail + progress + active heading
   const hero = document.getElementById('hero-zone');
@@ -1047,8 +1203,24 @@ const MARK_BAR = `<g fill="none" stroke="currentColor"><path d="M6 3V26H29" stro
 const MARK_LARGE = `<g fill="none" stroke="currentColor"><path d="M6 3V26H29" stroke-width="2.2"/><path d="M6 7A19 19 0 0 1 15.98 9.83M22.17 16.02A19 19 0 0 1 25 26M9.6 22.4L16.32 15.68" stroke-width="1.2"/></g><circle cx="19.44" cy="12.56" r="2.6" fill="none" stroke="var(--accent)" stroke-width="1.4"/>`;
 // Tab icon follows the browser's light/dark setting, since it sits outside the page theme
 const FAVICON = `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><style>:root{color:#1C1A17;--accent:#9A5222}@media(prefers-color-scheme:dark){:root{color:#EDE8DF;--accent:#D8A775}}</style>${MARK_SMALL}</svg>`
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="4 2 26 26"><style>:root{color:#1C1A17;--accent:#9A5222}@media(prefers-color-scheme:dark){:root{color:#EDE8DF;--accent:#D8A775}}</style>${MARK_BAR}</svg>`
 )}" />`;
+
+const SOCIAL_LINKS = [
+  { label: 'GitHub', href: 'https://github.com/mettafore' },
+  { label: 'LinkedIn', href: 'https://www.linkedin.com/in/luvsuneja/' },
+  { label: 'X', href: 'https://x.com/SunejaLuv' },
+  { label: 'Substack', href: 'https://luvsuneja.substack.com' },
+  { label: 'Email', href: 'mailto:luvsuneja@gmail.com' },
+];
+
+function socialLinksHtml(extraClass = '') {
+  const items = SOCIAL_LINKS.map(s => {
+    const ext = s.href.startsWith('http') ? ' target="_blank" rel="noopener noreferrer"' : '';
+    return `<a href="${s.href}"${ext}>${s.label}</a>`;
+  }).join('');
+  return `<nav class="social-links${extraClass ? ' ' + extraClass : ''}" aria-label="Social links">${items}</nav>`;
+}
 
 function navBar(rootRel, active) {
   return `
@@ -1062,10 +1234,20 @@ function navBar(rootRel, active) {
       <nav class="nav-links">
         <a href="${rootRel}index.html"${active === 'home' ? ' class="active"' : ''}>Index</a>
         <a href="https://github.com/mettafore" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://www.linkedin.com/in/luvsuneja/" target="_blank" rel="noopener noreferrer">LinkedIn</a>
       </nav>
+      <div class="size-control" role="group" aria-label="Reading text size" title="Drag to adjust reading size (double-click slider to reset)">
+        <button type="button" class="size-a size-a--sm" aria-label="Decrease reading size" onclick="window.__stepFontScale(-0.08)">A</button>
+        <input id="font-scale-slider" class="size-slider" type="range" min="0.88" max="1.36" step="0.04" value="1" aria-label="Reading text size" />
+        <button type="button" class="size-a size-a--lg" aria-label="Increase reading size" onclick="window.__stepFontScale(0.08)">A</button>
+      </div>
       <div class="theme-toggle" role="group" aria-label="Theme">
-        <button class="theme-btn" data-mode="dusk" onclick="window.__setTheme('dusk')">Dusk</button>
-        <button class="theme-btn" data-mode="light" onclick="window.__setTheme('light')">Paper</button>
+        <button type="button" class="theme-btn" data-mode="dusk" aria-label="Dark mode (Dusk)" title="Dark mode (Dusk)" onclick="window.__setTheme('dusk')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+        <button type="button" class="theme-btn" data-mode="light" aria-label="Light mode (Paper)" title="Light mode (Paper)" onclick="window.__setTheme('light')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
       </div>
     </div>
   </div>
@@ -1073,10 +1255,15 @@ function navBar(rootRel, active) {
 }
 
 function renderPostPage(post) {
-  const { meta, html, toc, refsHtml } = post;
+  const { meta, html, toc, refsHtml, hasMath } = post;
   const tocItems = toc.map(t =>
     `<li><a href="#${t.id}" data-target="${t.id}" class="wf-link"><span class="wf-num">${t.num}</span><span>${escapeHtml(t.label)}</span></a></li>`
   ).join('\n');
+  const ogImg = meta.ogImage || 'https://mettafore.github.io/assets/figures/dark/fig1_same_score_different_meaning.png';
+  const katexHead = hasMath ? `
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" crossorigin="anonymous" />
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" crossorigin="anonymous" onload="renderMathInElement(document.querySelector('.prose'),{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\\\(',right:'\\\\)',display:false}],throwOnError:false});"></script>` : '';
 
   return `<!DOCTYPE html>
 <html lang="en" data-theme="dusk">
@@ -1088,9 +1275,9 @@ function renderPostPage(post) {
   <meta property="og:type" content="article" />
   <meta property="og:title" content="${escapeHtml(meta.title)} · Luv Suneja" />
   <meta property="og:description" content="${escapeHtml(meta.subtitle || '')}" />
-  <meta property="og:image" content="https://mettafore.github.io/assets/figures/dark/fig1_same_score_different_meaning.png" />
+  <meta property="og:image" content="${escapeHtml(ogImg)}" />
   <meta name="twitter:card" content="summary_large_image" />
-  ${FAVICON}
+  ${FAVICON}${katexHead}
   <style>${SHARED_CSS}</style>
 </head>
 <body>
@@ -1159,7 +1346,7 @@ function renderPostPage(post) {
   <footer class="site-footer">
     <div class="site-footer-inner">
       <span>Luv Suneja · mettafore.github.io</span>
-      <span>Spatial Dusk &amp; Archival Paper · Pure Markdown on GitHub Pages</span>
+      ${socialLinksHtml()}
     </div>
   </footer>
 
@@ -1175,7 +1362,7 @@ function renderHomePage(posts) {
     <div>
       <div class="mono-kicker">${escapeHtml(p.meta.number || '01')} · ${escapeHtml(p.meta.tag || 'Research')} · ${escapeHtml(p.meta.dateDisplay || p.meta.date || '')}</div>
       <h2 class="post-row-title">${escapeHtml(p.meta.title)}</h2>
-      <p class="post-row-desc">${escapeHtml(p.meta.subtitle || '')}</p>
+      <p class="post-row-desc">${escapeHtml(p.meta.summary || p.meta.subtitle || '')}</p>
     </div>
     <span class="post-row-cta">Read →</span>
   </a>`).join('\n');
@@ -1186,23 +1373,24 @@ function renderHomePage(posts) {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Luv Suneja · Research Monographs</title>
-  <meta name="description" content="Research monographs and empirical audits on geometric deep learning, biomolecular structure prediction, and calibrated trust." />
+  <meta name="description" content="I follow the geometry underneath things: how symmetry holds, what shape makes possible, and how a model learns to understand the world well enough to participate in it." />
   ${FAVICON}
   <style>${SHARED_CSS}</style>
 </head>
 <body class="hero-zone" style="border-bottom:0;min-height:100vh;display:flex;flex-direction:column;">
   ${navBar('', 'home')}
   <main class="home-wrap" style="flex:1;width:100%;">
-    <div class="mono-kicker">Research Monographs &amp; Empirical Audits</div>
-    <h1 class="home-lead">Geometric deep learning, biomolecular structure, and calibrated trust.</h1>
+    <div class="mono-kicker">Essays &amp; Research Notes</div>
+    <h1 class="home-lead">I follow the geometry underneath things.</h1>
     <p class="home-bio">
-      By Luv Suneja. Every empirical essay ships with reproducible notebooks, cluster-bootstrapped uncertainty, and open code.
+      How symmetry holds, what shape makes possible, and how a model learns to understand the world well enough to participate in it.
     </p>
+    ${socialLinksHtml('social-links--home')}
     <div class="mono-kicker" style="color:var(--muted);margin-bottom:12px;">Monographs</div>
     ${rows}
     <div class="post-row" style="pointer-events:none;">
       <div>
-        <div class="mono-kicker" style="color:var(--muted);">02 · Biomolecular Co-Folding · In Progress</div>
+        <div class="mono-kicker" style="color:var(--muted);">Next · Biomolecular Co-Folding · In Progress</div>
         <h2 class="post-row-title" style="color:var(--muted);">Does 3D Pose Agreement Rescue Novel-Ligand Abstention?</h2>
         <p class="post-row-desc">Testing Oxford's CORE 3-nearest-neighbour agreement and cross-model consensus under crystal-disjoint folds.</p>
       </div>
@@ -1212,7 +1400,7 @@ function renderHomePage(posts) {
   <footer class="site-footer">
     <div class="site-footer-inner">
       <span>Luv Suneja · mettafore.github.io</span>
-      <span>Pure Markdown · GitHub Pages</span>
+      ${socialLinksHtml()}
     </div>
   </footer>
   ${THEME_SCRIPT}
@@ -1248,8 +1436,8 @@ function main() {
     const refsHtml = Object.fromEntries(
       Object.entries(refsRaw).map(([k, v]) => [k, renderInline(v, true).replace(/<\/?a\b[^>]*>/g, '')])
     );
-    const { html, toc } = renderMarkdown(body, refsRaw);
-    return { meta, html, toc, refsHtml };
+    const { html, toc, hasMath } = renderMarkdown(body, refsRaw);
+    return { meta, html, toc, refsHtml, hasMath };
   }).sort((a, b) => (b.meta.date || '').localeCompare(a.meta.date || ''));
 
   for (const post of posts) {

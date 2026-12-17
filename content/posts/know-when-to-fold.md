@@ -7,6 +7,7 @@ subtitle: "Co-folding models predict the 3D pose of a drug molecule inside a pro
 tag: "Biomolecular Co-Folding"
 date: "2026-12-16"
 dateDisplay: "16 Dec 2026"
+updatedDisplay: "17 Dec 2026"
 readTime: "24 min read"
 repo: "https://github.com/mettafore/know-when-to-fold"
 repoLabel: "mettafore/know-when-to-fold"
